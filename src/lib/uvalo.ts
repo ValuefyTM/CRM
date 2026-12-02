@@ -357,7 +357,7 @@ function toCrmAnswers(form: Section[], u: UInsp): Answers {
  * shows at once; then the photos and the signature, copied to the CRM's storage within a time budget. What is not copied
  * yet is left marked and copied by the next sync. Safe to run again (photos already copied are skipped).
  */
-export async function importSheet(db: D1Database, id: string, u?: UInsp) {
+export async function importSheet(db: D1Database, id: string, u?: UInsp, files?: R2Bucket | null) {
   const ins = await db.prepare(`SELECT i.id, i.report_id, i.asset_id, i.inspector_id, i.sheet_type, i.template, i.status, a.property_id FROM inspections i JOIN assets a ON a.id = i.asset_id WHERE i.id = ?`)
     .bind(id).first<{ id: string; report_id: string | null; asset_id: string; inspector_id: string | null; sheet_type: string | null; template: string | null; status: string; property_id: string }>();
   if (!ins) return { ok: false as const, error: "Inspecția nu există în CRM." };
@@ -403,7 +403,8 @@ export async function importSheet(db: D1Database, id: string, u?: UInsp) {
       pushLater(db);
     }
     // 2. the photos and the signature, a few at a time, within the time left
-    const r2 = await bucket();
+    // the cron has no request around it, so it hands its own storage binding (the photos left were never copied without it)
+    const r2 = files ?? (await bucket());
     if (!r2) throw new UvaloError("Stocarea fișierelor nu este disponibilă.");
     const have = new Set((await db.prepare("SELECT id FROM inspection_photos WHERE inspection_id = ?").bind(id).all<{ id: string }>()).results.map((p) => p.id));
     const until = Date.now() + 22000;
@@ -458,7 +459,7 @@ const PHOTOS_PENDING = "Fotografiile se copiază din UVALO.";
  * The safety net of the webhook (hourly, and from the report page): the open inspections sent to UVALO are read back;
  * a sheet finished there is brought in, a change of schedule follows; the photos left to copy are copied.
  */
-export async function syncFromUvalo(db: D1Database, only?: string) {
+export async function syncFromUvalo(db: D1Database, only?: string, files?: R2Bucket | null) {
   if (!(await uvaloConfigured())) return { checked: 0, imported: 0 };
   // done ones too: with photos left to copy or an error while copying them (30 days), and the recent ones (3 days), whose
   // photos may still be uploading from the phone after the sheet was finished
@@ -468,7 +469,9 @@ export async function syncFromUvalo(db: D1Database, only?: string) {
         OR (status = 'done' AND COALESCE(uvalo_status, '') <> 'deleted' AND (uvalo_error = ?2 OR (uvalo_error IS NOT NULL AND done_at >= ?3) OR done_at >= ?4)))
       ORDER BY uvalo_synced_at IS NOT NULL, uvalo_synced_at LIMIT 25`).bind(only ?? "", PHOTOS_PENDING, ago(30), ago(3)).all<{ id: string; status: string; uvalo_error: string | null }>();
   let imported = 0;
+  const stop = Date.now() + 4 * 60000; // one pass stays within the cron's time; the rest waits for the next quarter of an hour
   for (const r of results) {
+    if (Date.now() > stop) break;
     const x = await call<{ inspection: UInsp }>(`/inspections/${encodeURIComponent(r.id)}`).then((d) => d.inspection).catch(() => null);
     if (!x) continue;
     if (r.status === "done" && !r.uvalo_error) {
@@ -478,7 +481,7 @@ export async function syncFromUvalo(db: D1Database, only?: string) {
       await db.prepare("UPDATE inspections SET uvalo_synced_at = ? WHERE id = ?").bind(now(), r.id).run();
       if (!missing) continue;
     }
-    if (x.status === "gata" || x.status === "pred") { if ((await importSheet(db, r.id, x)).ok && r.status !== "done") imported++; }
+    if (x.status === "gata" || x.status === "pred") { if ((await importSheet(db, r.id, x, files)).ok && r.status !== "done") imported++; }
     else await onHook(db, { event: "inspection.updated", id: x.id, ref: r.id, status: x.status, scheduled_at: x.scheduled_at ?? null, started_at: x.started_at ?? null, finished_at: null, sheet_no: null });
   }
   return { checked: results.length, imported };

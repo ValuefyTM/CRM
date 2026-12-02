@@ -53,7 +53,7 @@ export default {
     if (event.cron === "13,28,43,58 * * * *") {
       ctx.waitUntil((async () => {
         // the safety net of UVALO's webhook: finished sheets brought in, photos left to copy copied
-        await syncFromUvalo(env.DB).then((r) => console.log("uvalo sync:", JSON.stringify(r))).catch((e) => console.error("uvalo sync", e));
+        await syncFromUvalo(env.DB, undefined, env.FILES ?? null).then((r) => console.log("uvalo sync:", JSON.stringify(r))).catch((e) => console.error("uvalo sync", e));
         // Expertize judiciare: the monitored court cases, checked in portal.just.ro (news become alerts for their expert)
         await syncMonitoredCases(env.DB).then((r) => { if (r.checked) console.log("portal just:", JSON.stringify(r)); }).catch((e) => console.error("portal just", e));
         // the website's requests become orders here too, so their alert (bell, phone, email) leaves without anyone opening the CRM
