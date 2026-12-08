@@ -5137,18 +5137,19 @@ form.xjForm > .card + .card { margin-top: 4px; }
 .cmLegend i { width: 10px; height: 10px; border-radius: 3px; margin-left: 8px; }
 .cmGrid i.ours, .cmLegend i.ours { background: var(--acc); }
 .cmGrid i.partner, .cmLegend i.partner { background: var(--navy); }
-.cmCols { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; height: 240px; padding: 8px 16px 14px; align-items: end; }
+.cmCols { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; height: 260px; padding: 8px 16px 14px; align-items: end; }
 .cmCol { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; min-width: 0; }
 .cmCol > span { font-size: 11px; color: var(--muted-2); }
 .cmVal { font: 600 10.5px var(--mono); color: var(--muted); height: 14px; white-space: nowrap; }
-.cmBar { width: 100%; max-width: 34px; display: flex; flex-direction: column; border-radius: 6px 6px 2px 2px; overflow: hidden; min-height: 0; }
-.cmBar i { display: block; flex-basis: 0; min-height: 0; }
+.cmBar { width: 100%; max-width: 56px; display: flex; flex-direction: column; border-radius: 6px 6px 2px 2px; overflow: hidden; min-height: 0; }
+.cmBar i { display: flex; align-items: center; justify-content: center; flex-basis: 0; min-height: 0; overflow: hidden; font: 700 10.5px var(--mono); font-style: normal; white-space: nowrap; }
+.cmGrid i.ours { color: #141414; } .cmGrid i.partner { color: #fff; }
 .cmYearsList { list-style: none; margin: 0; padding: 6px 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .cmYearsList a { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; color: var(--ink); }
 .cmYearsList a:hover, .cmYearsList a[aria-current] { background: var(--cream); }
 .cmYearHead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .cmYearHead b { font-size: 15px; }
-.cmTrack { display: block; height: 14px; background: var(--cream-2); border-radius: 7px; overflow: hidden; }
+.cmTrack { display: block; height: 22px; background: var(--cream-2); border-radius: 7px; overflow: hidden; }
 .cmFill { display: flex; height: 100%; min-width: 4px; }
-.cmFill i { display: block; flex-basis: 0; }
+.cmFill i { display: flex; align-items: center; justify-content: center; flex-basis: 0; overflow: hidden; font: 700 11px var(--mono); font-style: normal; white-space: nowrap; }
 .cmYearsList small { font-size: 12px; color: var(--muted-2); }

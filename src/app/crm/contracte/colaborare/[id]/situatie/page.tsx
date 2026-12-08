@@ -58,9 +58,11 @@ export default async function CollabMoneyPage({ params, searchParams }: { params
               <div className="cmCols" role="img" aria-label={`Onorariile contractate pe luni în ${year}, împărțite între VALUEFY și partener`}>
                 {byMonth.map((m) => (
                   <div key={m.label} className="cmCol" title={m.fee ? `${m.label} ${year}: ${lei(m.fee)} contractat · VALUEFY ${lei(m.ours)} · partener ${lei(m.partner)} · ${m.orders} comenzi` : `${m.label} ${year}: nimic`}>
-                    <small className="cmVal">{m.fee ? short(m.fee) : ""}</small>
+                    <small className="cmVal" title="total contractat">{m.fee ? short(m.fee) : ""}</small>
                     <div className="cmBar" style={{ height: `${Math.max(m.fee ? 2 : 0, m.fee / maxM * 100)}%` }}>
-                      <i className="partner" style={{ flexGrow: m.partner }} /><i className="ours" style={{ flexGrow: m.ours }} />
+                      {/* the amount inside each part, when the part is tall enough to hold it (the column is about 180 px at the maximum) */}
+                      <i className="partner" style={{ flexGrow: m.partner }}>{m.partner / maxM * 180 >= 16 ? short(m.partner) : ""}</i>
+                      <i className="ours" style={{ flexGrow: m.ours }}>{m.ours / maxM * 180 >= 16 ? short(m.ours) : ""}</i>
                     </div>
                     <span>{m.label}</span>
                   </div>
@@ -75,7 +77,7 @@ export default async function CollabMoneyPage({ params, searchParams }: { params
                   <li key={x.k}>
                     <a href={`${here}/situatie?an=${x.k}`} aria-current={x.k === year ? "true" : undefined}>
                       <span className="cmYearHead"><b>{x.k}</b><span className="mono num">{lei(x.fee)}</span></span>
-                      <span className="cmTrack"><span className="cmFill" style={{ width: `${x.fee / maxY * 100}%` }}><i className="ours" style={{ flexGrow: x.ours }} /><i className="partner" style={{ flexGrow: x.partner }} /></span></span>
+                      <span className="cmTrack"><span className="cmFill" style={{ width: `${x.fee / maxY * 100}%` }}><i className="ours" style={{ flexGrow: x.ours }}>{x.fee / maxY >= 0.45 ? short(x.ours) : ""}</i><i className="partner" style={{ flexGrow: x.partner }}>{x.fee / maxY >= 0.45 ? short(x.partner) : ""}</i></span></span>
                       <small>VALUEFY {lei(x.ours)} · partener {lei(x.partner)} · {x.orders.toLocaleString("ro-RO")} comenzi</small>
                     </a>
                   </li>
