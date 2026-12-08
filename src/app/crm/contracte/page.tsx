@@ -129,7 +129,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
                 <li key={k.id}>
                   <span className="ctCollabWho">
                     <Logo src={k.logo} name={k.firm} />
-                    <span><a className="rowLink" href={`${base}/clienti/${k.firm_id}`}><b>{niceName(k.firm)}</b></a>
+                    <span><a className="rowLink" href={`${base}/contracte/colaborare/${k.id}`}><b>{niceName(k.firm)}</b></a>
                       <small>{[k.number ? `acord nr. ${k.number}` : "acord fără număr", k.signed_on && fmtDate(k.signed_on), k.share != null && `cota VALUEFY ${Math.round(k.share * 100)}%`].filter(Boolean).join(" · ")}</small></span>
                   </span>
                   <dl className="ctCollabStats">

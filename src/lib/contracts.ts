@@ -240,3 +240,61 @@ export async function refreshClassicContract(db: D1Database, id: string) {
   await db.prepare("UPDATE contracts SET purpose = COALESCE(?, purpose), fee = CASE WHEN ? THEN ? ELSE fee END, updated_at = ? WHERE id = ?")
     .bind(purpose, fees.every((f) => f != null) ? 1 : 0, fees.reduce<number>((s, f) => s + (f ?? 0), 0), now(), id).run();
 }
+
+// ---------- one collaboration: its orders and its money (Contracte › Colaborare › the firm) ----------
+
+export type Collaboration = { id: string; number: string | null; signed_on: string | null; share: number | null; billing_mode: string | null; notes: string | null; firm_id: string; firm: string; logo: string | null; cui: string | null };
+
+export const getCollaboration = (db: D1Database, id: string) =>
+  db.prepare(`SELECT c.id, c.number, c.signed_on, c.share, c.billing_mode, c.notes, e.id AS firm_id, e.name AS firm, e.logo_url AS logo, e.cui
+    FROM collaborations c JOIN entities e ON e.id = c.firm_id WHERE c.id = ?`).bind(id).first<Collaboration>();
+
+/** The day an order counts on: the day it was ordered (the old CRM kept it), else the day it was added. */
+const ORDER_DAY = "substr(COALESCE(o.ordered_on, o.created_at), 1, 10)";
+/** Collected: the "Achitat" tick of a report of the order, or its invoice paid. */
+const ORDER_PAID = `EXISTS (SELECT 1 FROM reports r LEFT JOIN invoices i ON i.id = r.invoice_id WHERE r.order_id = o.id AND (r.collected = 1 OR i.status = 'paid'))`;
+
+export type CollabOrder = {
+  id: string; seq: number | null; source: string | null; bank_ref: string | null; day: string; status: string; client: string | null; property_type: string | null; place: string | null;
+  fee: number | null; fee_net: number | null; paid: number; report_id: string | null; report_number: string | null; report_status: string | null; delivered_at: string | null;
+};
+export const COLLAB_PAGE = 50;
+
+/** The orders of a collaboration, the newest first, by year; with how many there are and the years that have orders. */
+export async function collabOrders(db: D1Database, id: string, f: { an?: string; q?: string; page?: number }) {
+  const w = ["o.collaboration_id = ?1"], p: (string | number)[] = [id];
+  if (f.an && /^\d{4}$/.test(f.an)) { p.push(f.an); w.push(`substr(${ORDER_DAY}, 1, 4) = ?${p.length}`); }
+  const s = (f.q ?? "").trim().replace(/[%_]/g, "");
+  if (s) { p.push(`%${s}%`); const n = `?${p.length}`; w.push(`(o.client_name LIKE ${n} OR o.city LIKE ${n} OR o.address LIKE ${n} OR o.bank_ref LIKE ${n} OR CAST(o.seq AS TEXT) = replace(${n}, '%', '') OR EXISTS (SELECT 1 FROM reports r WHERE r.order_id = o.id AND r.number LIKE ${n}))`); }
+  const where = w.join(" AND ");
+  const page = Math.max(1, f.page ?? 1);
+  const [rows, total, years] = await Promise.all([
+    db.prepare(`SELECT o.id, o.seq, o.source, o.bank_ref, ${ORDER_DAY} AS day, o.status, o.client_name AS client, o.property_type, COALESCE(NULLIF(o.city, ''), o.address) AS place, o.fee, o.fee_net,
+        ${ORDER_PAID} AS paid, r.id AS report_id, r.number AS report_number, r.status AS report_status, r.delivered_at
+      FROM orders o LEFT JOIN reports r ON r.id = (SELECT x.id FROM reports x WHERE x.order_id = o.id ORDER BY x.created_at LIMIT 1)
+      WHERE ${where} ORDER BY day DESC, o.created_at DESC LIMIT ${COLLAB_PAGE} OFFSET ${(page - 1) * COLLAB_PAGE}`).bind(...p).all<CollabOrder>().then((x) => x.results),
+    db.prepare(`SELECT COUNT(*) AS n FROM orders o WHERE ${where}`).bind(...p).first<{ n: number }>().then((x) => x?.n ?? 0),
+    db.prepare(`SELECT substr(${ORDER_DAY}, 1, 4) AS y, COUNT(*) AS n FROM orders o WHERE o.collaboration_id = ? GROUP BY 1 ORDER BY 1 DESC`).bind(id).all<{ y: string; n: number }>().then((x) => x.results),
+  ]);
+  return { rows, total, years, page };
+}
+
+/** One period of a collaboration's money: what was contracted, VALUEFY's part, the partner's, and what was collected of each. */
+export type CollabMoney = { k: string; orders: number; fee: number; ours: number; partner: number; paidFee: number; paidOurs: number; noFee: number };
+
+/**
+ * The money of a collaboration per year and per month (cancelled orders left out). VALUEFY's part is the one kept on
+ * the order (fee × the share at that time); the rest stays with the partner.
+ */
+export async function collabMoney(db: D1Database, id: string) {
+  const sql = (len: number) => `SELECT substr(${ORDER_DAY}, 1, ${len}) AS k, COUNT(*) AS orders, COALESCE(SUM(o.fee), 0) AS fee, COALESCE(SUM(COALESCE(o.fee_net, o.fee * o.share)), 0) AS ours,
+      COALESCE(SUM(CASE WHEN ${ORDER_PAID} THEN o.fee END), 0) AS paidFee, COALESCE(SUM(CASE WHEN ${ORDER_PAID} THEN COALESCE(o.fee_net, o.fee * o.share) END), 0) AS paidOurs,
+      SUM(o.fee IS NULL OR o.fee = 0) AS noFee
+    FROM orders o WHERE o.collaboration_id = ? AND o.status <> 'cancelled' GROUP BY 1 ORDER BY 1`;
+  const fix = (r: Omit<CollabMoney, "partner">): CollabMoney => ({ ...r, partner: Math.max(0, r.fee - r.ours) });
+  const [years, months] = await Promise.all([
+    db.prepare(sql(4)).bind(id).all<Omit<CollabMoney, "partner">>().then((x) => x.results.map(fix)),
+    db.prepare(sql(7)).bind(id).all<Omit<CollabMoney, "partner">>().then((x) => x.results.map(fix)),
+  ]);
+  return { years, months };
+}
