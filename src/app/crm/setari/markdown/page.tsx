@@ -41,7 +41,7 @@ export default async function MarkdownPage() {
       </div>
       <section className="card">
         <div className="cardHead"><h2>Rapoarte citite <span className="muted">{rows.length}</span></h2>
-          {done.length > 0 && <a className="btn btnGhost btnSm" href="/api/crm/settings/markdown" download>Exportă JSON ({done.length})</a>}</div>
+          {done.length > 0 && <span className="actions"><a className="btn btnGhost btnSm" href="/api/crm/settings/markdown?tip=apartamente" download>Exportă JSON · doar apartamente</a><a className="btn btnGhost btnSm" href="/api/crm/settings/markdown" download>Exportă JSON · toate ({done.length})</a></span>}</div>
         {rows.length === 0 ? <div className="empty">Niciun raport trimis încă.</div> : (
           <div className="tableWrap">
             <table className="table">
