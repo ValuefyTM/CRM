@@ -40,7 +40,8 @@ export default async function MarkdownPage() {
         <div className="pxTile"><small>Cost mediu / raport</small><b>{avg != null ? usd(avg) : "—"}</b><span>{avg != null ? `toate cele ${n0(left)} rămase: ~${usd(avg * left)}` : `${n0(left)} rapoarte finalizate rămase`}</span></div>
       </div>
       <section className="card">
-        <h2>Rapoarte citite <span className="muted">{rows.length}</span></h2>
+        <div className="cardHead"><h2>Rapoarte citite <span className="muted">{rows.length}</span></h2>
+          {done.length > 0 && <a className="btn btnGhost btnSm" href="/api/crm/settings/markdown" download>Exportă JSON ({done.length})</a>}</div>
         {rows.length === 0 ? <div className="empty">Niciun raport trimis încă.</div> : (
           <div className="tableWrap">
             <table className="table">
