@@ -17,9 +17,9 @@ async function patch(id: string, body: Record<string, unknown>) {
   return r?.ok ? null : d.error ?? "Nu am putut salva.";
 }
 
-export function QuoteActions({ id, status, base, canEdit, canSend, canDelete, canConvert, collabs, evaluators, me, channel, collaborationId, hasEmail, email, hasFee, publicLink }: {
+export function QuoteActions({ id, status, base, canEdit, canSend, canDelete, canConvert, collabs, evaluators, me, channel, collaborationId, hasEmail, email, phone, clientName, code, hasFee, publicLink }: {
   id: string; status: string; base: string; canEdit: boolean; canSend: boolean; canDelete: boolean; canConvert: boolean; collabs: Collab[]; evaluators: PickPerson[]; me: string;
-  channel: string | null; collaborationId: string | null; hasEmail: boolean; email: string; hasFee: boolean;
+  channel: string | null; collaborationId: string | null; hasEmail: boolean; email: string; phone: string; clientName: string; code: string; hasFee: boolean;
   /** the public page, once the offer was sent by email */
   publicLink: string | null;
 }) {
@@ -41,16 +41,34 @@ export function QuoteActions({ id, status, base, canEdit, canSend, canDelete, ca
   };
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  // WhatsApp: the offer is marked sent, then WhatsApp opens with the message and the link ready; the person presses send there
+  const [waBox, setWaBox] = useState(false);
+  const [waTo, setWaTo] = useState(phone);
+  const [waText, setWaText] = useState(`Bună ziua! Vă trimit oferta VALUEFY ${code} pentru evaluare${clientName ? `, pe numele ${clientName.trim()}` : ""}. O puteți citi și accepta aici:`);
+  const [waLink, setWaLink] = useState<string | null>(null);
+  const sendWa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    // opened now, inside the click, so the browser does not block it; it gets its address when the answer comes
+    const win = window.open("about:blank", "_blank");
+    setBusy(true); setMsg("");
+    const r = await fetch(`/api/crm/quotes/${id}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ via: "whatsapp", phone: waTo }) }).catch(() => null);
+    const d = (await r?.json().catch(() => ({}))) as { error?: string; link?: string; phone?: string };
+    setBusy(false);
+    if (!r?.ok || !d.link || !d.phone) { win?.close(); return setMsg(d.error ?? "Nu am putut pregăti oferta pentru WhatsApp."); }
+    const url = `https://wa.me/${d.phone}?text=${encodeURIComponent(`${waText.trim()}\n${d.link}`)}`;
+    setWaLink(url);
+    if (win) win.location.href = url;
+  };
   const [sentBox, setSentBox] = useState(false);
   const [via, setVia] = useState("email");
   const [conv, setConv] = useState(false);
   const [c, setC] = useState({ mode: channel === "collab" ? "collab" : "direct", collaboration_id: collaborationId ?? "", evaluator_id: evaluators.some((e) => e.id === me && dutyIn(e.duties, "evaluator")) ? me : "", verifier_id: "", due_on: "", send_contract: true });
   useEffect(() => {
-    if (!conv && !sentBox && !sendBox) return;
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { setConv(false); setSentBox(false); setSendBox(false); } };
+    if (!conv && !sentBox && !sendBox && !waBox) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { setConv(false); setSentBox(false); setSendBox(false); setWaBox(false); } };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [conv, sentBox, sendBox]);
+  }, [conv, sentBox, sendBox, waBox]);
   const run = async (body: Record<string, unknown>) => {
     setBusy(true); setMsg("");
     const e = await patch(id, body);
@@ -86,6 +104,7 @@ export function QuoteActions({ id, status, base, canEdit, canSend, canDelete, ca
   return (
     <div className="qtActions">
       {(status === "draft" || status === "sent") && canSend && <button type="button" className="btn btnNavy btnSm" disabled={busy || !hasFee} title={hasFee ? undefined : "Completează întâi onorariul"} onClick={() => { setSentLink(null); setSendBox(true); }}>{status === "sent" ? "Retrimite pe email" : "Trimite clientului"}</button>}
+      {(status === "draft" || status === "sent") && canSend && <button type="button" className="btn btnSm btnWa" disabled={busy || !hasFee} title={hasFee ? undefined : "Completează întâi onorariul"} onClick={() => { setWaLink(null); setMsg(""); setWaBox(true); }}>{status === "sent" ? "Retrimite pe WhatsApp" : "Trimite pe WhatsApp"}</button>}
       {status === "draft" && canEdit && <button type="button" className="btn btnGhost btnSm" disabled={busy} onClick={() => setSentBox(true)}>Marchează trimisă</button>}
       {publicLink && <button type="button" className="btn btnGhost btnSm" onClick={() => copy(publicLink)}>{copied ? "Link copiat ✓" : "Copiază linkul public"}</button>}
       {publicLink && <a className="btn btnGhost btnSm" href={publicLink} target="_blank" rel="noopener">Vezi pagina clientului ↗</a>}
@@ -98,6 +117,27 @@ export function QuoteActions({ id, status, base, canEdit, canSend, canDelete, ca
       {status !== "converted" && canEdit && <a className="btn btnGhost btnSm" href={`${base}/oferte/${id}/editare`}>Modifică</a>}
       {status !== "converted" && canDelete && <button type="button" className="btn btnGhost btnSm qtDel" disabled={busy} onClick={remove}>Șterge</button>}
       {msg && <div role="alert" className="error" style={{ width: "100%" }}>{msg}</div>}
+
+      {waBox && createPortal(
+        <div className="vfModal" role="dialog" aria-modal="true" aria-labelledby="qtWaT" onClick={(e) => { if (e.target === e.currentTarget) { setWaBox(false); if (waLink) location.reload(); } }}>
+          <form className="vfModalBox" style={{ maxWidth: 520 }} onSubmit={sendWa} noValidate>
+            <h2 id="qtWaT">Trimite oferta pe WhatsApp</h2>
+            {waLink ? (
+              <>
+                <div className="note">Oferta e marcată ca trimisă pe WhatsApp. S-a deschis WhatsApp cu mesajul pregătit: apasă acolo „Trimite”.</div>
+                <div className="actions"><a className="btn btnWa" href={waLink} target="_blank" rel="noopener">Deschide din nou WhatsApp ↗</a><button type="button" className="btn btnGhost" onClick={() => location.reload()}>Gata</button></div>
+              </>
+            ) : (
+              <>
+                <p className="hint">Se deschide WhatsApp (aplicația sau WhatsApp Web) cu mesajul de mai jos și linkul ofertei. Clientul citește, acceptă și semnează oferta pe pagina ei.</p>
+                <label className="field">Telefonul clientului<input className="input" type="tel" value={waTo} onChange={(e) => setWaTo(e.target.value)} placeholder="0722 123 456" autoFocus={!waTo} /></label>
+                <label className="field"><span>Mesaj <small>(linkul ofertei se adaugă la sfârșit)</small></span><textarea className="textarea" rows={3} maxLength={600} value={waText} onChange={(e) => setWaText(e.target.value)} /></label>
+                {msg && <div role="alert" className="error">{msg}</div>}
+                <div className="actions"><button type="button" className="btn btnGhost" onClick={() => setWaBox(false)}>Renunță</button><button className="btn btnWa" disabled={busy || !waTo.trim()}>{busy ? "Se pregătește…" : "Deschide WhatsApp →"}</button></div>
+              </>
+            )}
+          </form>
+        </div>, document.body)}
 
       {sendBox && createPortal(
         <div className="vfModal" role="dialog" aria-modal="true" aria-labelledby="qtSendT" onClick={(e) => { if (e.target === e.currentTarget) setSendBox(false); }}>

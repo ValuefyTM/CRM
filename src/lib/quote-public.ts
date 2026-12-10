@@ -125,6 +125,34 @@ export async function sendQuote(db: D1Database, actor: string, id: string, to: s
   return { ok: true as const, token, emailed };
 }
 
+/** A phone number as WhatsApp wants it in a wa.me link: digits only, with the country code (a Romanian 07… gets 40). */
+export function waPhone(raw: string) {
+  let d = raw.replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.length === 10 && d.startsWith("0")) d = `4${d}`;
+  return d.length >= 10 && d.length <= 15 ? d : null;
+}
+
+/**
+ * The quote sent on WhatsApp: marked sent (so its public page opens), with the number it goes to. Nothing is sent from
+ * the server: the CRM opens WhatsApp with the message ready, and the person presses send there.
+ */
+export async function sendQuoteWhatsapp(db: D1Database, actor: string, id: string, phone: string) {
+  const q = await getQuote(db, id);
+  if (!q) return { ok: false as const, error: "Oferta nu există." };
+  if (q.status === "converted" || q.status === "accepted") return { ok: false as const, error: "Oferta e deja acceptată." };
+  if (q.status === "cancelled") return { ok: false as const, error: "Oferta e anulată: redeschide-o întâi." };
+  if (!q.fee) return { ok: false as const, error: "Completează onorariul înainte de a trimite oferta." };
+  const to = waPhone(phone);
+  if (!to) return { ok: false as const, error: "Numărul de telefon nu pare corect (de exemplu 0722 123 456)." };
+  const t = now();
+  const token = await ensureQuoteToken(db, q);
+  await db.prepare(`UPDATE quotes SET status = 'sent', sent_at = ?, sent_via = 'whatsapp', sent_to = ?, client_phone = COALESCE(NULLIF(client_phone, ''), ?), valid_until = COALESCE(valid_until, ?),
+      decided_at = NULL, decline_reason = NULL, updated_at = ? WHERE id = ?`).bind(t, `+${to}`, phone.trim(), plusDays(14), t, id).run();
+  await audit(db, `user:${actor}`, "quote.sent", "quote", id, `WhatsApp → +${to}`);
+  return { ok: true as const, token, phone: to };
+}
+
 /** The client's answer from the public page (the token is the authorisation). */
 export async function answerQuote(db: D1Database, q: Quote, b: Record<string, unknown>, req: Request) {
   if (q.status === "accepted" || q.status === "converted") return { ok: false as const, error: "Oferta a fost deja acceptată.", status: 409 };

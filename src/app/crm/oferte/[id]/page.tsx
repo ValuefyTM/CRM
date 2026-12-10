@@ -73,7 +73,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               </div>
             )}
             <QuoteActions id={q.id} status={q.status} base={base} canEdit={can(user, "quotes.E")} canSend={can(user, "quotes:send")} canDelete={can(user, "quotes.D")} canConvert={can(user, "quotes:convert")}
-              collabs={collabs.map((c) => ({ id: c.id, firm: c.firm, number: c.number }))} me={user.id} channel={q.channel} collaborationId={q.collaboration_id} hasEmail={!!q.client_email} email={q.client_email ?? ""} hasFee={!!q.fee} publicLink={publicLink}
+              collabs={collabs.map((c) => ({ id: c.id, firm: c.firm, number: c.number }))} me={user.id} channel={q.channel} collaborationId={q.collaboration_id} hasEmail={!!q.client_email} email={q.client_email ?? ""} phone={q.client_phone ?? ""} clientName={q.client_kind === "company" ? "" : q.client_name} code={quoteCode(q)} hasFee={!!q.fee} publicLink={publicLink}
               evaluators={evaluators.map((e) => ({ id: e.id, name: e.name, sub: e.sub, presence: e.presence, seen: e.seen, photo: e.photo, duties: e.duties }))} />
           </section>
           <section className="card">
