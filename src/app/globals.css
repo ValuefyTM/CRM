@@ -4113,6 +4113,17 @@ span.rdPick { display: inline-block; }
 .tkTxt small { color: var(--muted); font-size: 12px; }
 .tkList li.late .tkTxt small { color: var(--err); font-weight: 700; }
 .tkGo { font-weight: 700; font-size: 13px; color: var(--acc-ink); white-space: nowrap; }
+/* a bank's task: the row holds the link, the person it is given to, then "Procesează" */
+.tkList li.tkRow { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; flex-wrap: wrap; }
+.tkList li.tkRow:hover { border-color: var(--acc-line); }
+.tkList li.tkRow.late { border-color: #f3b4ae; background: #fff4f3; }
+.tkList li.tkRow a { border: 0; background: none; padding: 4px 6px; }
+.tkList li.tkRow a.tkMain { flex: 1 1 260px; min-width: 0; }
+.tkList li.tkRow a.tkGo { flex: none; padding: 8px 10px; border-radius: 9px; }
+.tkList li.tkRow a.tkGo:hover { background: var(--acc-soft); }
+.tkAssign { flex: 0 1 230px; height: 36px; font-size: 13px; margin: 0; }
+.tkAssign.set { border-color: var(--acc-line); background: var(--acc-soft); font-weight: 700; }
+.tkWho { flex: none; }
 .tkBanks.hot { border-color: #f3b4ae; box-shadow: 0 0 0 3px #fde4e1, 0 12px 28px -22px rgba(17, 17, 17, 0.35); }
 .tkBankRow { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; }
 .tkBank { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; }

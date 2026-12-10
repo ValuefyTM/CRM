@@ -26,8 +26,18 @@ export async function notificationsFor(db: D1Database, u: WithPerms & { id: stri
   // every 2 working hours (8:00–18:00) while nobody has processed them (bell, push, email).
   const tasks = await openTasks(db, u).catch(() => []);
   const taskItems: Notice[] = tasks.flatMap((t) => {
-    const due = lastReminder(t.created_at);
     const href = `${base}/emailuri/task/${t.id}`;
+    // given to one person: the others keep seeing it on the dashboard, but only that person is notified from then on
+    // (the news of the allocation, then the reminders counted from it)
+    if (t.assigned_to && t.assigned_to !== u.id) return [];
+    if (t.assigned_to) {
+      const at = t.assigned_at ?? t.created_at, again = lastReminder(at);
+      const mine: Notice = { id: `t${t.id}a${at}`, at, kind: "order", title: `Ți-a fost alocată: ${t.title}`, sub: t.kind === "bank_order" ? "Comandă de procesat · din emailul băncii" : "Task din email", href, email: true };
+      if (!again) return [mine];
+      const hh = Math.round((again.at - Date.parse(at)) / 3600e3);
+      return [mine, { id: `t${t.id}a${at}r${again.k}`, at: new Date(again.at).toISOString(), kind: "alert", title: `Reamintire: ${t.title}`, sub: `Alocată ție, neprocesată de ${hh} ${hh === 1 ? "oră" : "ore"}`, href, email: true }];
+    }
+    const due = lastReminder(t.created_at);
     const first: Notice = { id: `t${t.id}`, at: t.created_at, kind: "order", title: t.title, sub: t.kind === "bank_order" ? "Task urgent de procesare · din emailul băncii" : "Task din email", href, email: true };
     if (!due) return [first];
     const h = Math.round((due.at - Date.parse(t.created_at)) / 3600e3);

@@ -216,7 +216,7 @@ export async function closeTasksForOrder(db: D1Database, orderId: string, ref: s
   return r?.meta.changes ?? 0;
 }
 
-type TaskWho = { kind?: string; bank_id?: string | null; notify_roles: string | null; notify_users: string | null };
+type TaskWho = { kind?: string; bank_id?: string | null; notify_roles: string | null; notify_users: string | null; assigned_to?: string | null };
 
 /** The banks whose framework contracts (open) a person is accredited on (agreeri): they process those banks' orders. */
 export async function accreditedBanks(db: D1Database, userId: string) {
@@ -227,22 +227,24 @@ export async function accreditedBanks(db: D1Database, userId: string) {
 
 /**
  * Who a task is for: the roles and the people its rule names (team accounts, active) and, for a bank order, those
- * accredited on that bank's framework contract (they may process its orders).
+ * accredited on that bank's framework contract (they may process its orders); and the person it was given to.
  */
 export const taskFor = (t: TaskWho, u: { id: string; role: string }, banks?: Set<string>) =>
-  (t.notify_roles ?? "").split(",").map((x) => x.trim()).includes(u.role) || (t.notify_users ?? "").split(",").map((x) => x.trim()).includes(u.id)
+  t.assigned_to === u.id || (t.notify_roles ?? "").split(",").map((x) => x.trim()).includes(u.role) || (t.notify_users ?? "").split(",").map((x) => x.trim()).includes(u.id)
   || (t.kind === "bank_order" && !!t.bank_id && !!banks?.has(t.bank_id));
 
 export const canSeeTask = async (db: D1Database, t: TaskWho, u: { id: string; role: string }) => taskFor(t, u) || taskFor(t, u, await accreditedBanks(db, u.id));
 
 export type OpenTask = { id: string; kind: string; title: string; ref: string | null; client_name: string | null; created_at: string; opened_at: string | null; opened_name: string | null;
-  bank_id: string | null; bank_code: string | null; bank_name: string | null; bank_logo: string | null; notify_roles: string | null; notify_users: string | null; email_id: string | null };
+  bank_id: string | null; bank_code: string | null; bank_name: string | null; bank_logo: string | null; notify_roles: string | null; notify_users: string | null; email_id: string | null;
+  /** given to one person (the dashboard's card): only that person is still notified */
+  assigned_to: string | null; assigned_at: string | null; assigned_name: string | null };
 
 /** The open tasks a person sees (theirs by the rule; an administrator sees them all). */
 export async function openTasks(db: D1Database, u: { id: string; role: string }, all = false): Promise<OpenTask[]> {
-  const { results } = await db.prepare(`SELECT t.id, t.kind, t.title, t.ref, t.client_name, t.created_at, t.opened_at, t.bank_id, t.notify_roles, t.notify_users, t.email_id,
-        e.code AS bank_code, e.name AS bank_name, e.logo_url AS bank_logo, COALESCE(NULLIF(ou.name, ''), ou.email) AS opened_name
-      FROM mail_tasks t LEFT JOIN entities e ON e.id = t.bank_id LEFT JOIN users ou ON ou.id = t.opened_by
+  const { results } = await db.prepare(`SELECT t.id, t.kind, t.title, t.ref, t.client_name, t.created_at, t.opened_at, t.bank_id, t.notify_roles, t.notify_users, t.email_id, t.assigned_to, t.assigned_at,
+        e.code AS bank_code, e.name AS bank_name, e.logo_url AS bank_logo, COALESCE(NULLIF(ou.name, ''), ou.email) AS opened_name, COALESCE(NULLIF(au.name, ''), au.email) AS assigned_name
+      FROM mail_tasks t LEFT JOIN entities e ON e.id = t.bank_id LEFT JOIN users ou ON ou.id = t.opened_by LEFT JOIN users au ON au.id = t.assigned_to
       WHERE t.status = 'open' ORDER BY t.created_at`).all<OpenTask>().catch(() => ({ results: [] as OpenTask[] }));
   if (all || !results.length) return results;
   const banks = await accreditedBanks(db, u.id);

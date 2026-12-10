@@ -54,6 +54,9 @@ export async function NewOrdersCard({ user, base }: { user: WithPerms & { id: st
       .all<{ source: string; n: number }>().then((x) => Object.fromEntries(x.results.map((r) => [r.source, r.n])) as Record<string, number>).catch(() => ({} as Record<string, number>)) : Promise.resolve({} as Record<string, number>),
   ]);
   if (!banks.length && !tasks.length && !every) return null;
+  // who a bank's order may be given to: the team's active accounts (not the inspectors-only ones)
+  const people = orders && tasks.length ? (await db.prepare(`SELECT id, COALESCE(NULLIF(name, ''), email) AS name FROM users WHERE kind = 'internal' AND status = 'active' AND role <> 'inspector' ORDER BY name`)
+    .all<{ id: string; name: string }>().then((x) => x.results).catch(() => [])) : [];
   const site = fresh.filter((o) => o.source === "site"), collab = fresh.filter((o) => o.source === "partner");
   const total = tasks.length + fresh.length;
   const tile = (key: string, logo: React.ReactNode, name: string, sub: string, n: number, href?: string, unit: [string, string] = ["nouă", "noi"]) => (
@@ -75,7 +78,7 @@ export async function NewOrdersCard({ user, base }: { user: WithPerms & { id: st
         {every && tile("site", <img src="/valuefy-mark.png" alt="" />, "valuefy.ro", `cereri de ofertă · ${open.site ?? 0} în curs`, site.length, `${base}/comenzi?tab=site`, ["fără ofertă", "fără ofertă"])}
         {every && tile("collab", <CollabLogo />, "Colaboratori", `din portal · ${open.partner ?? 0} în curs`, collab.length, `${base}/comenzi?tab=parteneri`, ["neprocesată", "neprocesate"])}
       </div>
-      {tasks.length > 0 && <TaskList tasks={tasks} base={base} />}
+      {tasks.length > 0 && <TaskList tasks={tasks} base={base} people={orders ? people : undefined} />}
       {fresh.length > 0 && (
         <ul className="tkList">
           {fresh.slice(0, 8).map((o) => {
