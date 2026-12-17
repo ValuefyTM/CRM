@@ -15,6 +15,8 @@ type Raw = {
   id: string; number: string | null; label: string | null; report_date: string; fee: number | null; valuation_types: string | null; purpose: string | null;
   client_id: string | null; client: string | null; client_kind: string | null; bank: string | null; bank_kind: string | null; issuer: string | null;
   evaluator_id: string | null; evaluator: string | null; anevar_no: string | null; created_at: string;
+  /** the main asset: its kind ("APARTAMENT IN BLOC") and its category ("REZIDENTIAL", "BUN MOBIL"…) */
+  asset_type: string | null; asset_cat: string | null;
 };
 
 /** A report as the ANEVAR report sees it. */
@@ -51,6 +53,8 @@ function specOf(r: Raw): [number, string | null] {
   if (t === "EBM") return [3, null];
   if (t === "EIF") return [4, null];
   if (t === "VE") return [5, null];
+  // no type on the report: the asset says it (a vehicle or a machine is a movable good, anything else real estate)
+  if (r.asset_cat) return [r.asset_cat === "BUN MOBIL" && (r.asset_type ?? "").toUpperCase() !== "ACCESORIU" ? 3 : 1, null];
   return [1, "fără tip de evaluare (pus la proprietăți imobiliare)"];
 }
 
@@ -93,7 +97,9 @@ export async function getFreezes(db: D1Database): Promise<Map<number, Freeze>> {
 
 const RAW = `SELECT r.id, r.number, r.label, r.report_date, r.fee, r.valuation_types, r.purpose, r.client_id, r.created_at, c.name AS client, c.kind AS client_kind,
     COALESCE(b.code, b.name) AS bank, b.kind AS bank_kind, i.name AS issuer,
-    m.user_id AS evaluator_id, COALESCE(NULLIF(u.name, ''), u.email) AS evaluator, u.anevar_no
+    m.user_id AS evaluator_id, COALESCE(NULLIF(u.name, ''), u.email) AS evaluator, u.anevar_no,
+    (SELECT p.type FROM assets a JOIN crm_properties p ON p.id = a.property_id WHERE a.report_id = r.id ORDER BY a.is_main DESC, a.created_at LIMIT 1) AS asset_type,
+    (SELECT p.category FROM assets a JOIN crm_properties p ON p.id = a.property_id WHERE a.report_id = r.id ORDER BY a.is_main DESC, a.created_at LIMIT 1) AS asset_cat
   FROM reports r LEFT JOIN entities c ON c.id = r.client_id LEFT JOIN entities b ON b.id = r.recipient_id LEFT JOIN entities i ON i.id = r.issuer_id
   LEFT JOIN report_members m ON m.report_id = r.id AND m.role = 'evaluator' AND m.rowid = (SELECT MIN(x.rowid) FROM report_members x WHERE x.report_id = r.id AND x.role = 'evaluator')
   LEFT JOIN users u ON u.id = m.user_id

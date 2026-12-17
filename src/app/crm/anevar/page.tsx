@@ -6,12 +6,16 @@ import { CrmShell } from "@/components/CrmShell";
 import { ClickRow } from "@/components/ClickRow";
 import { AnevarCharts } from "./AnevarCharts";
 import { MarkControls } from "./MarkControls";
+import { TypeFilter } from "./TypeFilter";
+import { capType } from "@/lib/asset-labels";
 import { FreezeControls } from "./FreezeControls";
 
 export const metadata: Metadata = { title: "Monitorizare ANEVAR | CRM VALUEFY" };
 export const dynamic = "force-dynamic";
 
-type SP = { an?: string; f?: string; linie?: string; spec?: string; q?: string };
+type SP = { an?: string; f?: string; linie?: string; spec?: string; q?: string; tip?: string; sort?: string };
+/** the kind of the main asset, as a filter value ("APARTAMENT IN BLOC"; "-" = none) */
+const typeKey = (r: AnevarReport) => (r.asset_type ?? "").toUpperCase() || "-";
 const FILTERS: [string, string][] = [["", "Toate declarate"], ["carried", "Reportate din anul anterior"], ["public", "Instituții publice"], ["check", "De verificat"], ["excluded", "Excluse"]];
 const MAX_ROWS = 400;
 const lei = (v: number) => `${Math.round(v).toLocaleString("ro-RO")} lei`;
@@ -68,6 +72,7 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
   const f = FILTERS.some(([k]) => k === sp.f) ? sp.f! : "";
   const line = Number(sp.linie) || null, spec = Number(sp.spec) || null;
   const q = sp.q?.trim().toLowerCase() ?? "";
+  const tip = sp.tip?.trim().toUpperCase() ?? "";
   const rows = list.filter((r) => {
     if (f === "excluded") { if (!r.excluded) return false; } else if (r.excluded) return false;
     if (f === "carried" && !r.carried) return false;
@@ -75,16 +80,24 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
     if (f === "check" && !r.issues.length) return false;
     if (line && r.line !== line) return false;
     if (spec && r.spec !== spec) return false;
-    if (q && !`${r.number ?? ""} ${r.label ?? ""} ${r.client ?? ""} ${r.purpose ?? ""} ${r.bank ?? ""} ${r.evaluator ?? ""}`.toLowerCase().includes(q)) return false;
+    if (tip && typeKey(r) !== tip) return false;
+    if (q && !`${r.number ?? ""} ${r.label ?? ""} ${r.client ?? ""} ${r.purpose ?? ""} ${r.bank ?? ""} ${r.evaluator ?? ""} ${r.asset_type ?? ""}`.toLowerCase().includes(q)) return false;
     return true;
   });
+  // by fee, up or down (reports without a fee last either way); otherwise by date, as read
+  const sort = sp.sort === "tarif-cresc" || sp.sort === "tarif-desc" ? sp.sort : "";
+  if (sort) rows.sort((a, b) => (a.fee == null ? 1 : b.fee == null ? -1 : sort === "tarif-cresc" ? a.fee - b.fee : b.fee - a.fee));
+  // the kinds of property among the year's reports, the most frequent first
+  const kinds = new Map<string, number>();
+  for (const r of list) if (!r.excluded) kinds.set(typeKey(r), (kinds.get(typeKey(r)) ?? 0) + 1);
+  const kindChoices = [...kinds.entries()].sort((a, b) => b[1] - a[1]);
   const checks = list.filter((r) => !r.excluded && r.issues.length).length;
   const link = (c: Partial<SP>) => {
-    const next = { an: String(year), f, linie: sp.linie, spec: sp.spec, q: sp.q, ...c };
+    const next = { an: String(year), f, linie: sp.linie, spec: sp.spec, q: sp.q, tip: sp.tip, sort: sp.sort, ...c };
     const qs = Object.entries(next).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v!)}`).join("&");
     return `${base}/anevar${qs ? `?${qs}` : ""}`;
   };
-  const only = (c: Partial<SP>) => link({ f: "", linie: undefined, spec: undefined, q: undefined, ...c });
+  const only = (c: Partial<SP>) => link({ f: "", linie: undefined, spec: undefined, q: undefined, tip: undefined, sort: undefined, ...c });
   const title = f === "excluded" ? "Rapoarte excluse din raportare" : line ? `Linia ${line} · ${LINES.find(([k]) => k === line)?.[1]}` : spec ? `Specializarea ${spec} · ${SPECS.find(([k]) => k === spec)?.[2]}` : FILTERS.find(([k]) => k === f)?.[1] ?? "Rapoarte declarate";
   const delta = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 100) : null);
   const d = (v: number | null) => (v == null ? null : <span className={`dbDelta ${v >= 0 ? "up" : "down"}`}>{v >= 0 ? "↑" : "↓"} {Math.abs(v)}% față de {year - 1}</span>);
@@ -174,7 +187,7 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
           <ul className="anvRules">
             <li><b>Intră</b> rapoartele cu status „Finalizat” și data raportului în anul ales. Rapoartele anulate, suspendate sau în lucru nu se numără.</li>
             <li><b>Doar rapoartele emise de VALUEFY</b>, în nume propriu. Cele emise de firmele partenere (colaborări) nu se numără: le declară ele. Onorariul e cel fără TVA al raportului.</li>
-            <li><b>Specializarea</b> vine din tipul de evaluare (EPI, EBM, EI, EIF, VE); fără tip se pune la proprietăți imobiliare și apare la „De verificat”.</li>
+            <li><b>Specializarea</b> vine din tipul de evaluare (EPI, EBM, EI, EIF, VE); fără tip, din bunul raportului (autovehicul sau utilaj: EBM, altfel EPI). Fără tip și fără bun se pune la proprietăți imobiliare și apare la „De verificat”.</li>
             <li><b>Tipul de lucrare</b> vine din scop: garantare → 8, impozitare → 11, raportare financiară → 7, expertiză / litigiu → 9, insolvență → 13, eșalonare datorii → 15, client instituție publică (UAT, ANAF) → 14, restul → 17.</li>
             <li>Orice raport poate fi <b>exclus</b> sau <b>mutat</b> pe altă linie din tabelul de mai jos; alegerea rămâne și după înghețare.</li>
             <li><b>Instituții publice</b> (pct. 9): clienți UAT / ANAF, fără impozitare, instanțe și garantări pentru CEC.</li>
@@ -188,23 +201,30 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
           <input type="hidden" name="an" value={year} />
           {sp.linie && <input type="hidden" name="linie" value={sp.linie} />}
           {sp.spec && <input type="hidden" name="spec" value={sp.spec} />}
+          {f && <input type="hidden" name="f" value={f} />}
+          {sort && <input type="hidden" name="sort" value={sort} />}
           <span className="pillTabs anvFilters">
             {FILTERS.map(([k, l]) => <a key={k} href={link({ f: k })} aria-current={f === k ? "page" : undefined}>{l}</a>)}
           </span>
+          <TypeFilter value={tip} options={kindChoices.map(([k, c]): [string, string, number] => [k, k === "-" ? "Fără bun" : capType(k), c])} />
           <input className="search" name="q" defaultValue={sp.q ?? ""} placeholder="Caută nr. raport, client, bancă, evaluator… ↵" aria-label="Caută" />
-          {(sp.linie || sp.spec || sp.q || f) && <a className="btn btnGhost btnSm" href={only({})}>✕ Toate</a>}
+          {(sp.linie || sp.spec || sp.q || f || tip || sort) && <a className="btn btnGhost btnSm" href={only({})}>✕ Toate</a>}
         </form>
         {rows.length === 0 ? <div className="empty">Niciun raport aici.</div> : (
           <div className="tableWrap">
             <table className="table anvRows">
-              <thead><tr><th>Raport</th><th>Client · bancă</th><th>Scop · tip</th><th style={{ textAlign: "right" }}>Onorariu</th><th>Evaluator</th><th>În raportare</th></tr></thead>
+              <thead><tr><th>Raport</th><th>Client · bancă</th><th>Tipul proprietății</th><th>Scop · tip</th>
+                <th style={{ textAlign: "right" }} aria-sort={sort === "tarif-cresc" ? "ascending" : sort === "tarif-desc" ? "descending" : undefined}>
+                  <a className="anvSort" href={`${link({ sort: sort === "tarif-desc" ? "tarif-cresc" : sort === "tarif-cresc" ? undefined : "tarif-desc" })}#rapoarte`} title="Sortează după onorariu">Onorariu {sort === "tarif-desc" ? "↓" : sort === "tarif-cresc" ? "↑" : "↕"}</a></th>
+                <th>Evaluator</th><th>În raportare</th></tr></thead>
               <tbody>
                 {rows.slice(0, MAX_ROWS).map((r) => (
                   <tr key={r.id} className={r.excluded ? "anvOut" : r.issues.length ? "anvWarn" : undefined}>
                     <td><a className="ref rowLink" href={`${base}/rapoarte/${r.id}`}>{r.number ? `Nr. ${r.number}` : r.label ?? "fără număr"}</a>
                       <div className="muted">{fmtDate(r.report_date)}{r.carried && <> · <span className="pill pillInfo"><i />reportat din {r.year}</span></>}</div></td>
                     <td><b>{niceName(r.client) || "—"}</b><div className="muted">{[r.bank, r.publicClient && "instituție publică"].filter(Boolean).join(" · ")}</div></td>
-                    <td>{r.purpose ?? <span className="errTxt">fără scop</span>}<div className="muted">{r.valuation_types ?? <span className="errTxt">fără tip</span>}</div>
+                    <td>{r.asset_type ? capType(r.asset_type) : <span className="muted">—</span>}</td>
+                    <td>{r.purpose ?? <span className="errTxt">fără scop</span>}<div className="muted">{r.valuation_types || <span className="errTxt">fără tip</span>}</div>
                       {r.issues.length > 0 && <div className="anvIssue">{r.issues.join(" · ")}</div>}</td>
                     <td className="mono num" style={{ textAlign: "right" }}>{r.fee ? lei(r.fee) : <span className="errTxt">—</span>}</td>
                     <td>{r.evaluator ?? <span className="errTxt">—</span>}</td>

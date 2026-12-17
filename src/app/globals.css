@@ -5169,3 +5169,7 @@ form.xjForm > .card + .card { margin-top: 4px; }
 .btnWa { background: #1fa855; color: #fff; border-color: #1fa855; }
 .btnWa:hover { background: #178a45; border-color: #178a45; }
 .btnWa:disabled { opacity: .55; }
+
+/* Monitorizare ANEVAR: the fee column sorts the list */
+.anvSort { color: inherit; white-space: nowrap; }
+.anvSort:hover { color: var(--acc-text); }
