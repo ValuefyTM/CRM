@@ -12,7 +12,7 @@ export type Mark = { report_id: string; excluded: number; line: number | null; s
 export type Freeze = { year: number; frozen_at: string; frozen_by: string | null; frozen_by_name: string | null; ids: Set<string>; summary: Totals | null; note: string | null };
 
 type Raw = {
-  id: string; number: string | null; label: string | null; report_date: string; fee: number | null; valuation_types: string | null; purpose: string | null;
+  id: string; number: string | null; label: string | null; report_date: string; fee: number | null; valuation_types: string | null; purpose: string | null; report_type: string | null;
   client_id: string | null; client: string | null; client_kind: string | null; bank: string | null; bank_kind: string | null; issuer: string | null;
   evaluator_id: string | null; evaluator: string | null; anevar_no: string | null; created_at: string;
   /** the main asset: its kind ("APARTAMENT IN BLOC") and its category ("REZIDENTIAL", "BUN MOBIL"…) */
@@ -26,6 +26,8 @@ export type AnevarReport = Raw & {
   spec: number; line: number; excluded: boolean; mark: Mark | null;
   /** the automatic classification, before the owner's override */
   autoSpec: number; autoLine: number;
+  /** left out by its kind, not by the owner: an inspection note or a valuation note is not a valuation report (the reason, as shown) */
+  auto: string | null;
   /** data missing for a sure classification */
   issues: string[];
   /** a public institution as client (question 9) */
@@ -76,6 +78,12 @@ function lineOf(r: Raw, spec: number): [number, string | null] {
 
 const yearOf = (d: string) => Number(d.slice(0, 4));
 
+/** Works that are not valuation reports and are not declared: inspection notes / sheets and valuation notes. */
+const notDeclared = (type: string | null) => {
+  const t = (type ?? "").toLowerCase();
+  return /inspec/.test(t) ? "notă de inspecție" : /not[ăa]\s+de\s+evaluare/.test(t) ? "notă de evaluare" : null;
+};
+
 export async function getMarks(db: D1Database) {
   const { results } = await db.prepare("SELECT * FROM anevar_marks").all<Mark>().catch(() => ({ results: [] as Mark[] }));
   return new Map(results.map((m) => [m.report_id, m]));
@@ -95,7 +103,7 @@ export async function getFreezes(db: D1Database): Promise<Map<number, Freeze>> {
   return out;
 }
 
-const RAW = `SELECT r.id, r.number, r.label, r.report_date, r.fee, r.valuation_types, r.purpose, r.client_id, r.created_at, c.name AS client, c.kind AS client_kind,
+const RAW = `SELECT r.id, r.number, r.label, r.report_date, r.fee, r.valuation_types, r.purpose, r.report_type, r.client_id, r.created_at, c.name AS client, c.kind AS client_kind,
     COALESCE(b.code, b.name) AS bank, b.kind AS bank_kind, i.name AS issuer,
     m.user_id AS evaluator_id, COALESCE(NULLIF(u.name, ''), u.email) AS evaluator, u.anevar_no,
     (SELECT p.type FROM assets a JOIN crm_properties p ON p.id = a.property_id WHERE a.report_id = r.id ORDER BY a.is_main DESC, a.created_at LIMIT 1) AS asset_type,
@@ -128,12 +136,13 @@ export async function anevarReports(db: D1Database, year: number, pre?: { marks:
       carried = true;
     }
     const mark = marks.get(r.id) ?? null;
+    const auto = notDeclared(r.report_type);
     const [autoSpec, specIssue] = specOf(r);
     const [autoLine, lineIssue] = lineOf(r, autoSpec);
     const issues = [specIssue, lineIssue, r.fee ? null : "fără onorariu", r.evaluator ? null : "fără evaluator principal"].filter((x): x is string => !!x);
     const spec = mark?.spec ?? autoSpec, line = mark?.line ?? autoLine;
     out.push({
-      ...r, year: y, declared: year, carried, spec, line, autoSpec, autoLine, excluded: !!mark?.excluded, mark, issues,
+      ...r, year: y, declared: year, carried, spec, line, autoSpec, autoLine, excluded: !!auto || !!mark?.excluded, auto, mark, issues: auto ? [] : issues,
       publicClient: (PUBLIC_KINDS.has(r.client_kind ?? "") || r.bank_kind === "uat") && line !== 11 && line !== 9 && !/^CEC/i.test(r.bank ?? ""),
     });
   }

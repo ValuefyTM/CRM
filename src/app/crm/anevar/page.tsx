@@ -186,6 +186,7 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
           <div className="cardHead"><h2>Cum se calculează</h2></div>
           <ul className="anvRules">
             <li><b>Intră</b> rapoartele cu status „Finalizat” și data raportului în anul ales. Rapoartele anulate, suspendate sau în lucru nu se numără.</li>
+            <li><b>Notele de inspecție și notele de evaluare</b> nu sunt rapoarte de evaluare: sunt excluse automat și apar la „Excluse”.</li>
             <li><b>Doar rapoartele emise de VALUEFY</b>, în nume propriu. Cele emise de firmele partenere (colaborări) nu se numără: le declară ele. Onorariul e cel fără TVA al raportului.</li>
             <li><b>Specializarea</b> vine din tipul de evaluare (EPI, EBM, EI, EIF, VE); fără tip, din bunul raportului (autovehicul sau utilaj: EBM, altfel EPI). Fără tip și fără bun se pune la proprietăți imobiliare și apare la „De verificat”.</li>
             <li><b>Tipul de lucrare</b> vine din scop: garantare → 8, impozitare → 11, raportare financiară → 7, expertiză / litigiu → 9, insolvență → 13, eșalonare datorii → 15, client instituție publică (UAT, ANAF) → 14, restul → 17.</li>
@@ -228,7 +229,7 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
                       {r.issues.length > 0 && <div className="anvIssue">{r.issues.join(" · ")}</div>}</td>
                     <td className="mono num" style={{ textAlign: "right" }}>{r.fee ? lei(r.fee) : <span className="errTxt">—</span>}</td>
                     <td>{r.evaluator ?? <span className="errTxt">—</span>}</td>
-                    <td><MarkControls report={r.id} excluded={r.excluded} line={r.mark?.line ?? null} spec={r.mark?.spec ?? null} autoLine={r.autoLine} autoSpec={r.autoSpec} /></td>
+                    <td>{r.auto ? <span className="muted">exclus automat · {r.auto}</span> : <MarkControls report={r.id} excluded={r.excluded} line={r.mark?.line ?? null} spec={r.mark?.spec ?? null} autoLine={r.autoLine} autoSpec={r.autoSpec} />}</td>
                   </tr>
                 ))}
               </tbody>
