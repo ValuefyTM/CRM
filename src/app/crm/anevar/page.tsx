@@ -20,6 +20,8 @@ const FILTERS: [string, string][] = [["", "Toate declarate"], ["carried", "Repor
 const MAX_ROWS = 400;
 const lei = (v: number) => `${Math.round(v).toLocaleString("ro-RO")} lei`;
 const n = (v: number) => v.toLocaleString("ro-RO");
+/** the average fee of a group of reports: its fees over its reports */
+const avg = (fee: number, count: number) => (count ? lei(fee / count) : "—");
 
 /** The yearly ANEVAR activity report (Anexa 4), live: the numbers, the charts, and every report behind them. */
 export default async function AnevarPage({ searchParams }: { searchParams: Promise<SP> }) {
@@ -34,6 +36,7 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
   const t = totalsOf(list), tp = totalsOf(prev);
   const frozen = freezes.get(year) ?? null;
   const declared = list.filter((r) => !r.excluded);
+  const noFee = declared.filter((r) => !r.fee).length;
 
   // charts
   const months = Array.from({ length: 12 }, (_, i) => {
@@ -87,6 +90,7 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
   // by fee, up or down (reports without a fee last either way); otherwise by date, as read
   const sort = sp.sort === "tarif-cresc" || sp.sort === "tarif-desc" ? sp.sort : "";
   if (sort) rows.sort((a, b) => (a.fee == null ? 1 : b.fee == null ? -1 : sort === "tarif-cresc" ? a.fee - b.fee : b.fee - a.fee));
+  const rowsFee = rows.reduce((x, r) => x + (r.fee ?? 0), 0);
   // the kinds of property among the year's reports, the most frequent first
   const kinds = new Map<string, number>();
   for (const r of list) if (!r.excluded) kinds.set(typeKey(r), (kinds.get(typeKey(r)) ?? 0) + 1);
@@ -120,6 +124,8 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
       <div className="dbKpis anvKpis">
         <a className="dbKpi" href={only({})}><span className="dbKpiLabel"><i style={{ background: "var(--ink)" }} />Rapoarte declarate</span><b>{n(t.total.n)}</b><small className="ctKpiFoot">emise de VALUEFY, în nume propriu {d(delta(t.total.n, tp.total.n))}</small></a>
         <a className="dbKpi" href={only({})}><span className="dbKpiLabel"><i style={{ background: "var(--acc)" }} />Cifra de afaceri</span><b className="ctKpiMoney">{lei(t.total.fee)}</b><small className="ctKpiFoot">onorarii fără TVA {d(delta(t.total.fee, tp.total.fee))}</small></a>
+        <a className="dbKpi" href={`${link({ sort: "tarif-desc" })}#rapoarte`}><span className="dbKpiLabel"><i style={{ background: "#c2790c" }} />Medie pe raport</span><b className="ctKpiMoney">{avg(t.total.fee, t.total.n)}</b>
+          <small className="ctKpiFoot">{noFee ? `${avg(t.total.fee, t.total.n - noFee)} fără ${noFee === 1 ? "raportul" : `cele ${noFee} rapoarte`} fără onorariu` : "onorariu mediu, fără TVA"} {d(delta(t.total.n ? t.total.fee / t.total.n : 0, tp.total.n ? tp.total.fee / tp.total.n : 0))}</small></a>
         <a className="dbKpi" href={only({ f: "carried" })}><span className="dbKpiLabel"><i style={{ background: "#2a5fb4" }} />Reportate din {year - 1}</span><b>{n(t.carried.n)}</b><small className="ctKpiFoot">{t.carried.n ? `${lei(t.carried.fee)} · finalizate după înghețarea anului ${year - 1}` : freezes.has(year - 1) ? "niciun raport finalizat după înghețare" : `anul ${year - 1} nu e înghețat încă`}</small></a>
         <a className="dbKpi" href={only({ f: "public" })}><span className="dbKpiLabel"><i style={{ background: "#1a8a60" }} />Instituții publice</span><b>{t.publicShare.n}% <small style={{ fontSize: 14 }}>/ {t.publicShare.fee}%</small></b><small className="ctKpiFoot">din lucrări / din cifra de afaceri (pct. 9)</small></a>
         <a className="dbKpi" href={only({})}><span className="dbKpiLabel"><i style={{ background: t.topClient && t.topClient.share > 30 ? "var(--err)" : "#8d4fd0" }} />Cel mai mare client</span><b>{t.topClient ? `${t.topClient.share}%` : "—"}</b><small className="ctKpiFoot">{t.topClient ? `${niceName(t.topClient.name)} · ${lei(t.topClient.fee)} (pct. 18: peste 30%?)` : "fără rapoarte"}</small></a>
@@ -132,32 +138,34 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
         <section className="card">
           <div className="cardHead"><h2>Pe specializări</h2><span className="muted">Anexa 4, pct. 3 · rânduri 1–6</span></div>
           <div className="tableWrap"><table className="table anvForm">
-            <thead><tr><th>Specializare</th><th style={{ textAlign: "right" }}>Rapoarte</th><th style={{ textAlign: "right" }}>Onorarii</th></tr></thead>
+            <thead><tr><th>Specializare</th><th style={{ textAlign: "right" }}>Rapoarte</th><th style={{ textAlign: "right" }}>Onorarii</th><th style={{ textAlign: "right" }}>Medie</th></tr></thead>
             <tbody>
               {SPECS.map(([no, code, label]) => (
                 <ClickRow key={no} href={only({ spec: String(no) })} className={spec === no ? "sel" : t.specs[no].n ? "" : "dim"}>
                   <td><span className="anvNo">{no}</span> <a className="rowLink" href={only({ spec: String(no) })}>{label}</a> <small className="muted">{code}</small></td>
                   <td className="mono num" style={{ textAlign: "right" }}>{n(t.specs[no].n)}</td>
                   <td className="mono num" style={{ textAlign: "right" }}>{lei(t.specs[no].fee)}</td>
+                  <td className="mono num" style={{ textAlign: "right" }}>{avg(t.specs[no].fee, t.specs[no].n)}</td>
                 </ClickRow>
               ))}
-              <tr className="anvTotal"><td><span className="anvNo">6</span> Total (1+2+3+4+5)</td><td className="mono num" style={{ textAlign: "right" }}>{n(t.total.n)}</td><td className="mono num" style={{ textAlign: "right" }}>{lei(t.total.fee)}</td></tr>
+              <tr className="anvTotal"><td><span className="anvNo">6</span> Total (1+2+3+4+5)</td><td className="mono num" style={{ textAlign: "right" }}>{n(t.total.n)}</td><td className="mono num" style={{ textAlign: "right" }}>{lei(t.total.fee)}</td><td className="mono num" style={{ textAlign: "right" }}>{avg(t.total.fee, t.total.n)}</td></tr>
             </tbody>
           </table></div>
         </section>
         <section className="card">
           <div className="cardHead"><h2>Pe tipuri de lucrări</h2><span className="muted">Anexa 4, pct. 3 · rânduri 7–18</span></div>
           <div className="tableWrap"><table className="table anvForm">
-            <thead><tr><th>Tip de lucrare</th><th style={{ textAlign: "right" }}>Rapoarte</th><th style={{ textAlign: "right" }}>Onorarii</th></tr></thead>
+            <thead><tr><th>Tip de lucrare</th><th style={{ textAlign: "right" }}>Rapoarte</th><th style={{ textAlign: "right" }}>Onorarii</th><th style={{ textAlign: "right" }}>Medie</th></tr></thead>
             <tbody>
               {LINES.map(([no, label]) => (
                 <ClickRow key={no} href={only({ linie: String(no) })} className={line === no ? "sel" : t.lines[no].n ? "" : "dim"}>
                   <td><span className="anvNo">{no}</span> <a className="rowLink" href={only({ linie: String(no) })}>{label}</a></td>
                   <td className="mono num" style={{ textAlign: "right" }}>{n(t.lines[no].n)}</td>
                   <td className="mono num" style={{ textAlign: "right" }}>{lei(t.lines[no].fee)}</td>
+                  <td className="mono num" style={{ textAlign: "right" }}>{avg(t.lines[no].fee, t.lines[no].n)}</td>
                 </ClickRow>
               ))}
-              <tr className="anvTotal"><td><span className="anvNo">18</span> Total (7…17)</td><td className="mono num" style={{ textAlign: "right" }}>{n(t.total.n)}</td><td className="mono num" style={{ textAlign: "right" }}>{lei(t.total.fee)}</td></tr>
+              <tr className="anvTotal"><td><span className="anvNo">18</span> Total (7…17)</td><td className="mono num" style={{ textAlign: "right" }}>{n(t.total.n)}</td><td className="mono num" style={{ textAlign: "right" }}>{lei(t.total.fee)}</td><td className="mono num" style={{ textAlign: "right" }}>{avg(t.total.fee, t.total.n)}</td></tr>
             </tbody>
           </table></div>
         </section>
@@ -168,7 +176,7 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
           <div className="cardHead"><h2>Evaluatorii anului</h2><span className="muted">pct. 5–6: personalul și colaboratorii, membri titulari ANEVAR</span></div>
           {team.size === 0 ? <div className="empty">Niciun raport cu evaluator principal.</div> : (
             <div className="tableWrap"><table className="table anvForm">
-              <thead><tr><th>Evaluator</th><th>Nr. legitimație</th><th style={{ textAlign: "right" }}>Rapoarte</th><th style={{ textAlign: "right" }}>Onorarii</th></tr></thead>
+              <thead><tr><th>Evaluator</th><th>Nr. legitimație</th><th style={{ textAlign: "right" }}>Rapoarte</th><th style={{ textAlign: "right" }}>Onorarii</th><th style={{ textAlign: "right" }}>Medie</th></tr></thead>
               <tbody>
                 {[...team.entries()].sort((a, b) => b[1].n - a[1].n).map(([id, e]) => (
                   <tr key={id}>
@@ -176,6 +184,7 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
                     <td className="mono">{e.anevar ?? <span className="errTxt">lipsă</span>}</td>
                     <td className="mono num" style={{ textAlign: "right" }}>{n(e.n)}</td>
                     <td className="mono num" style={{ textAlign: "right" }}>{lei(e.fee)}</td>
+                    <td className="mono num" style={{ textAlign: "right" }}>{avg(e.fee, e.n)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -187,6 +196,7 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
           <ul className="anvRules">
             <li><b>Intră</b> rapoartele cu status „Finalizat” și data raportului în anul ales. Rapoartele anulate, suspendate sau în lucru nu se numără.</li>
             <li><b>Notele de inspecție și notele de evaluare</b> nu sunt rapoarte de evaluare: sunt excluse automat și apar la „Excluse”.</li>
+            <li><b>Media pe raport</b> este suma onorariilor împărțită la numărul de rapoarte din grup; rapoartele fără onorariu intră cu 0. Lista de jos arată media a ceea ce este filtrat (de exemplu, a unui tip de proprietate).</li>
             <li><b>Doar rapoartele emise de VALUEFY</b>, în nume propriu. Cele emise de firmele partenere (colaborări) nu se numără: le declară ele. Onorariul e cel fără TVA al raportului.</li>
             <li><b>Specializarea</b> vine din tipul de evaluare (EPI, EBM, EI, EIF, VE); fără tip, din bunul raportului (autovehicul sau utilaj: EBM, altfel EPI). Fără tip și fără bun se pune la proprietăți imobiliare și apare la „De verificat”.</li>
             <li><b>Tipul de lucrare</b> vine din scop: garantare → 8, impozitare → 11, raportare financiară → 7, expertiză / litigiu → 9, insolvență → 13, eșalonare datorii → 15, client instituție publică (UAT, ANAF) → 14, restul → 17.</li>
@@ -197,7 +207,7 @@ export default async function AnevarPage({ searchParams }: { searchParams: Promi
       </div>
 
       <section className="card" id="rapoarte">
-        <div className="cardHead"><h2>{title}</h2><span className="muted">{n(rows.length)} rapoarte{rows.length > MAX_ROWS && ` · se arată primele ${MAX_ROWS}`}</span></div>
+        <div className="cardHead"><h2>{title}</h2><span className="muted">{n(rows.length)} rapoarte · {lei(rowsFee)} · medie <b>{avg(rowsFee, rows.length)}</b>{rows.length > MAX_ROWS && ` · se arată primele ${MAX_ROWS}`}</span></div>
         <form className="filterBar" method="get" action={`${base}/anevar`}>
           <input type="hidden" name="an" value={year} />
           {sp.linie && <input type="hidden" name="linie" value={sp.linie} />}
