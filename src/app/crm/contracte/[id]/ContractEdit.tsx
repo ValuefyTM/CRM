@@ -16,9 +16,11 @@ export function ContractEdit({ id, kind, initial, purposes, reportKinds }: { id:
     e.preventDefault();
     setBusy(true); setMsg("");
     const r = await fetch(`/api/crm/contracts/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) }).catch(() => null);
-    const d = (await r?.json().catch(() => ({}))) as { error?: string } | undefined;
+    const d = (await r?.json().catch(() => ({}))) as { error?: string; note?: string | null } | undefined;
     setBusy(false);
     if (!r?.ok) { setMsg(d?.error || "Nu am putut salva."); return; }
+    // the report did not follow the new price (several reports, or already invoiced): say why before the page reloads
+    if (d?.note) { setBusy(false); setMsg(`Contractul a fost salvat. ${d.note}`); setTimeout(() => location.reload(), 6000); return; }
     location.reload();
   };
   return (

@@ -80,9 +80,34 @@ export async function closeContract(db: D1Database, actor: string, id: string, o
 }
 
 export async function updateContract(db: D1Database, actor: string, id: string, v: { number: string; signed_on: string | null; fee: number | null; report_type: string | null; purpose: string | null; notes: string | null }) {
+  const before = await db.prepare("SELECT kind, fee FROM contracts WHERE id = ?").bind(id).first<{ kind: string; fee: number | null }>();
   await db.prepare("UPDATE contracts SET number = ?, signed_on = ?, fee = ?, report_type = ?, purpose = ?, notes = ?, updated_at = ? WHERE id = ?")
     .bind(v.number, v.signed_on, v.fee, v.report_type, v.purpose, v.notes, now(), id).run();
   await audit(db, `user:${actor}`, "contract.edit", "contract", id, `nr. ${v.number}`);
+  return before?.kind === "classic" && v.fee != null && v.fee !== before.fee ? feeToReport(db, actor, id, v.fee) : null;
+}
+
+/**
+ * The price of a classic contract changed by hand goes to its report too: the money pages (Facturare, Borderouri,
+ * Monitorizare ANEVAR) read the report's fee, not the contract's. Only with one report on the contract (with several,
+ * each has its own fee and the contract is their sum) and only while that report has no invoice. Returns what to tell
+ * the person, or null when the report followed (or there is none).
+ */
+async function feeToReport(db: D1Database, actor: string, id: string, fee: number): Promise<string | null> {
+  const { results } = await db.prepare("SELECT id, number, fee, order_id, invoice_id, billed_outside_at FROM reports WHERE contract_id = ? AND status <> 'cancelled'").bind(id)
+    .all<{ id: string; number: string | null; fee: number | null; order_id: string | null; invoice_id: string | null; billed_outside_at: string | null }>();
+  if (!results.length) return null;
+  if (results.length > 1) return "Contractul are mai multe rapoarte: onorariul fiecăruia se modifică pe raport, iar prețul contractului este suma lor.";
+  const r = results[0];
+  if (r.fee === fee) return null;
+  if (r.invoice_id || r.billed_outside_at) return `Raportul ${r.number ? `nr. ${r.number}` : ""} este deja facturat: onorariul lui a rămas ${r.fee ?? 0} lei.`;
+  const t = now();
+  await db.batch([
+    db.prepare("UPDATE reports SET fee = ?, fee_gross = NULL, updated_at = ? WHERE id = ?").bind(fee, t, r.id),
+    ...(r.order_id ? [db.prepare("UPDATE orders SET fee = ?, fee_gross = NULL, fee_net = CASE WHEN share IS NOT NULL THEN ROUND(? * share, 2) END, updated_at = ? WHERE id = ?").bind(fee, fee, t, r.order_id)] : []),
+  ]);
+  await audit(db, `user:${actor}`, "report.fee", "report", r.id, `${r.fee ?? "—"} → ${fee} lei fără TVA · din contract`);
+  return null;
 }
 
 /** The fee grid of a framework contract (`null` takes it off). */

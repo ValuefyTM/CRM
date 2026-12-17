@@ -30,9 +30,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!number) return err("Completează numărul contractului.");
   if (k.kind === "classic" && await a.db.prepare("SELECT 1 AS x FROM contracts WHERE kind = 'classic' AND number = ? AND id <> ?").bind(number, id).first())
     return err(`Există deja un contract clasic cu nr. ${number}.`);
-  await updateContract(a.db, a.user.id, id, {
+  const note = await updateContract(a.db, a.user.id, id, {
     number, signed_on: /^\d{4}-\d{2}-\d{2}$/.test(str(b.signed_on, 10)) ? str(b.signed_on, 10) : null, fee: amount(b.fee),
     report_type: str(b.report_type, 120) || null, purpose: str(b.purpose, 120) || null, notes: str(b.notes, 2000) || null,
   });
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, note });
 }
