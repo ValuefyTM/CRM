@@ -2,9 +2,12 @@
 // Layout from the design handoff "Valuefy Oferta".
 import { greetName, isCompany, isExpired, money, offerDocs, offerTotals, termSections, type Offer } from "@/lib/offers";
 import { orderCode, propertyLabel, type Order } from "@/lib/orders";
+import { MOVABLE_KINDS, movableKind } from "@/lib/order-labels";
 import { initials } from "@/lib/guard";
 import { OfferAccept, PrintButton } from "./OfferAccept";
 import { MiniMap, type MiniPoint } from "./MiniMap";
+import { OfferNext } from "./OfferNext";
+import type { OrderBilling } from "@/lib/order-billing";
 
 const SITE = "https://valuefy.ro";
 /** A Romanian phone as WhatsApp wants it: digits, with the country code ("0722…" → "40722…"). */
@@ -19,7 +22,9 @@ const EMAIL = "contact@valuefy.ro";
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("ro-RO", { day: "2-digit", month: "long", year: "numeric", timeZone: "Europe/Bucharest" }) : "—");
 const stamp = (d: string | null) => (d ? new Date(d).toLocaleString("ro-RO", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Bucharest" }) : "—");
 
-export function OfferView({ offer: o, order, preview = false, toolbar, delivered, code, point = null }: { offer: Offer; order: Order; preview?: boolean; toolbar?: React.ReactNode; delivered?: string | null;
+export function OfferView({ offer: o, order, preview = false, toolbar, delivered, code, point = null, next }: { offer: Offer; order: Order; preview?: boolean; toolbar?: React.ReactNode; delivered?: string | null;
+  /** after acceptance (offers on orders): the billing details given and the files uploaded so far */
+  next?: { billing: OrderBilling | null; files: string[]; locked: boolean };
   /** the code shown on the page (the order's, else the quote's OF-n) */
   code?: string;
   /** where the asset is (from the plans or the address): a small map under the request's details */
@@ -36,14 +41,16 @@ export function OfferView({ offer: o, order, preview = false, toolbar, delivered
   const shown = accepted ? offerTotals(o, urgent) : t;
   const [pill, pillCls] = accepted ? ["Acceptată", "ok"] : o.status === "declined" ? ["Refuzată", "err"] : expired ? ["Expirată", "err"] : o.status === "draft" ? ["Ciornă", ""] : ["Așteaptă acceptarea", "warn"];
   const term = urgent && o.urgent_days ? o.urgent_days : o.term_days;
+  const mov = movableKind(order);
   const details: [string, string | null][] = [
-    ["Proprietate", [order.property_type ? propertyLabel(order.property_type) : null, order.rooms ? `${order.rooms} camere` : null].filter(Boolean).join(", ") || null],
+    mov ? ["Bun evaluat", MOVABLE_KINDS.find(([k]) => k === mov)![1]]
+      : ["Proprietate", [order.property_type ? propertyLabel(order.property_type) : null, order.rooms ? `${order.rooms} camere` : null].filter(Boolean).join(", ") || null],
     ["Suprafață utilă", order.surface_area ? `${order.surface_area.toLocaleString("ro-RO")} m²` : null],
     ["Suprafață teren", order.land_area ? `${order.land_area.toLocaleString("ro-RO")} m²` : null],
     ["Localitate", order.city],
     ["Adresă", order.address],
     ["Scop", order.purpose],
-    ["Bancă", order.bank],
+    ["Utilizator desemnat", order.bank],
     ["Documente", docs.length ? (docs.filter((d) => !d.optional).every((d) => d.received) ? "Disponibile" : docs.some((d) => d.received) ? "Parțial disponibile" : "De trimis după acceptare") : null],
   ];
   const calendar: [string, string][] = [
@@ -93,6 +100,10 @@ export function OfferView({ offer: o, order, preview = false, toolbar, delivered
             {open && <a href="#acceptare" className="ofBtnGold no-print">Acceptă oferta →</a>}
           </div>
         </section>
+        {accepted && next && !preview && !(next.locked && !next.billing) && (
+          <OfferNext token={o.token} billing={next.billing} files={next.files} locked={next.locked} docs={docs.filter((d) => !d.received).map((d) => ({ label: d.label, optional: d.optional }))}
+            defaults={{ kind: isCompany(o.client_name) ? "pj" : "pf", name: o.client_name ?? o.accepted_name ?? "", email: o.client_email ?? "", phone: order.client_phone ?? "", city: "" }} />
+        )}
 
         <div className="ofGrid2">
           <section className="ofCard">
@@ -109,7 +120,7 @@ export function OfferView({ offer: o, order, preview = false, toolbar, delivered
           <section className="ofCard">
             <div className="ofCardHead"><h2>Oferta financiară</h2><span className="ofMuted">lei</span></div>
             <ul className="ofLines">
-              <li><span><b>Raport de evaluare imobiliară</b><small>Include deplasarea și inspecția, analiza de piață și raportul semnat de evaluator autorizat ANEVAR.</small></span><b>{money(o.fee)}</b></li>
+              <li><span><b>{mov ? "Raport de evaluare bunuri mobile" : "Raport de evaluare imobiliară"}</b><small>Include deplasarea și inspecția, analiza de piață și raportul semnat de evaluator autorizat ANEVAR.</small></span><b>{money(o.fee)}</b></li>
               {o.urgent_fee && o.urgent_days ? (
                 <li className={urgent ? "" : "opt"}><span><b>Regim urgent <em>{accepted ? (urgent ? "ales" : "neales") : "opțional"}</em></b><small>Raport livrat în {o.urgent_days} zile lucrătoare de la inspecție, în loc de {o.term_days}.</small></span><b>+ {money(o.urgent_fee)}</b></li>
               ) : null}

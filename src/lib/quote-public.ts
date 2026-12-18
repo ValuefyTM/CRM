@@ -8,7 +8,7 @@ import { getBilling } from "./billing";
 import { parseAssets, propertyType } from "./process-order";
 import { DOCS, type PropertyType } from "./order-labels";
 import type { Order } from "./orders";
-import { DEFAULT_APPROACHES, DEFAULT_PAYMENT_TERMS, defaultTerms, objectFor, offerHash, standardsFor, valueTypeFor, type Offer } from "./offers";
+import { DEFAULT_APPROACHES, DEFAULT_PAYMENT_TERMS, EQUIPMENT_DOCS, MOVABLE_APPROACHES, VEHICLE_DOCS, defaultTerms, objectFor, offerHash, standardsFor, valueTypeFor, type Offer } from "./offers";
 import { sendAcceptedEmails, sendDeclinedEmail, sendOfferEmail } from "./offer-emails";
 import { getQuote, quoteAssets, quoteCode, type Quote, type QuoteAsset } from "./quotes";
 import { capType } from "./asset-labels";
@@ -42,19 +42,6 @@ function movableObject(assets: QuoteAsset[]) {
   if (assets.length === 1) return `${movableLine(first)}${where ? `, aflat în ${where}` : ""} — dreptul de proprietate deplin.`;
   return `${assets.length} bunuri mobile${where ? `, aflate în ${where}` : ""}: ${assets.map((a, i) => `(${i + 1}) ${movableLine(a)}`).join("; ")} — dreptul de proprietate deplin.`;
 }
-const MOVABLE_APPROACHES = "Abordarea prin piață și/sau abordarea prin cost, conform datelor disponibile pentru fiecare bun.";
-const EQUIPMENT_DOCS = [
-  { label: "Factură sau contract de achiziție", received: false },
-  { label: "Fișa mijlocului fix / extras din registrul mijloacelor fixe", received: false },
-  { label: "Carte tehnică sau date de identificare (producător, model, serie, an)", received: false },
-  { label: "Facturi de modernizări și reparații capitale", received: false, optional: true },
-];
-const VEHICLE_DOCS = [
-  { label: "Certificat de înmatriculare (talon)", received: false },
-  { label: "Cartea de identitate a vehiculului", received: false },
-  { label: "Factură sau contract de achiziție", received: false, optional: true },
-];
-
 const plusDays = (n: number) => new Date(Date.now() + n * 86400000).toLocaleDateString("sv-SE", { timeZone: "Europe/Bucharest" });
 
 /**

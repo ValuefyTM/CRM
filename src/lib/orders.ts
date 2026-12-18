@@ -29,6 +29,8 @@ export type Order = Nullable<Pick<PortalFields, "property_type" | "city" | "addr
   bank_branch: string | null; bank_ref: string | null; report_type: string | null; fee: number | null; share: number | null; fee_net: number | null;
   referral_order_id: string | null; ordered_on: string | null; intake: string | null; bank_link: string | null; processed_at: string | null;
   assets_json: string | null; reports_json: string | null; statement_id: string | null;
+  /** Billing details the client filled in after accepting the offer (see order-billing.ts). */
+  billing_json?: string | null; billing_at?: string | null;
   /** Collaboration: the collaborating firm's number of the report, typed with the order. */
   collab_report_number?: string | null;
   /** The fee with VAT when known as such (a grid "cu TVA"): the invoice is issued on it, VAT included. */

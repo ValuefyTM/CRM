@@ -64,6 +64,15 @@ export const DOCS: Record<PropertyType, DocSpec[]> = {
   other: [...COMMON, { key: "cadastre", label: "Documentație cadastrală" }],
 };
 
+/** Equipment and vehicles: an order has no property type then, and its report type says what is valued. */
+export const MOVABLE_KINDS = [
+  ["vehicle", "Bunuri mobile · autovehicul", "Evaluare bunuri mobile (autovehicul)"],
+  ["equipment", "Bunuri mobile · echipamente / utilaje", "Evaluare bunuri mobile (echipamente)"],
+] as const;
+export type MovableKind = (typeof MOVABLE_KINDS)[number][0];
+export const movableKind = (o: { property_type: string | null; report_type?: string | null }): MovableKind | null =>
+  o.property_type || !/mobil/i.test(o.report_type ?? "") ? null : /auto|vehicul/i.test(o.report_type ?? "") ? "vehicle" : "equipment";
+
 export const propertyLabel = (t: string) => PROPERTY_TYPES.find(([k]) => k === t)?.[1] ?? t;
 export const docLabel = (type: string, kind: string) =>
   kind === "other" ? "Alt document" : kind === "bank_screen" ? "Captură din aplicația băncii" : DOCS[type as PropertyType]?.find((d) => d.key === kind)?.label ?? kind;

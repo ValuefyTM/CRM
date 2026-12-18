@@ -84,7 +84,6 @@ export function OfferAccept({ token, disabled, urgentFee, urgentDays, defaultNam
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
   const [signed, setSigned] = useState(false);
-  const [contractLink, setContractLink] = useState<string | null>(null);
   const today = new Date().toLocaleDateString("ro-RO");
 
   const post = async (body: { action: string; [k: string]: unknown }) => {
@@ -94,15 +93,15 @@ export function OfferAccept({ token, disabled, urgentFee, urgentDays, defaultNam
     setBusy(false);
     if (!r?.ok) return setMsg(d?.error || "Nu am putut trimite. Verifică conexiunea și încearcă din nou.");
     // After signing, explain what happens next before showing the signed offer.
-    if (body.action === "accept") { setContractLink(d?.contract ?? null); setSigned(true); }
+    if (body.action === "accept") setSigned(true);
     else location.reload();
   };
 
   return (
     <section className="ofCard ofAccept" id="acceptare">
-      {signed && <SignedModal onClose={() => location.reload()} contract={contractLink} />}
+      {signed && <SignedModal onClose={() => { location.hash = "pasul-urmator"; location.reload(); }} />}
       <h2>Acceptare și semnătură</h2>
-      <p className="ofMuted">Prin semnare accepți oferta tehnică și financiară și termenii de referință ai evaluării. Imediat după, primești contractul de prestări servicii: completezi datele de facturare și îl semnezi online. Primești copii semnate pe email.</p>
+      <p className="ofMuted">Prin semnare accepți oferta tehnică și financiară și termenii de referință ai evaluării. Imediat după, completezi datele de facturare (persoană fizică sau firmă) și încarci actele. Primești o copie semnată pe email.</p>
       <form className="ofForm" onSubmit={(e) => {
         e.preventDefault();
         if (disabled) return;
@@ -142,8 +141,8 @@ export function OfferAccept({ token, disabled, urgentFee, urgentDays, defaultNam
   );
 }
 
-/** Shown right after the client signs: the signed offer becomes the contract once the billing details are in. */
-function SignedModal({ onClose, contract }: { onClose: () => void; contract: string | null }) {
+/** Shown right after the client signs: next come the billing details and the documents, on the same page. */
+function SignedModal({ onClose }: { onClose: () => void }) {
   const ok = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     ok.current?.focus();
@@ -159,22 +158,9 @@ function SignedModal({ onClose, contract }: { onClose: () => void; contract: str
       <div className="ofModal" role="dialog" aria-modal="true" aria-labelledby="signed-title" aria-describedby="signed-text">
         <span className="ofModalIcon" aria-hidden>✓</span>
         <h2 id="signed-title">Oferta a fost semnată</h2>
-        {contract ? (
-          <>
-            <p id="signed-text">Mulțumim! Am pregătit <b>contractul de prestări servicii</b>. Mai e un singur pas: completează datele de facturare și semnează contractul (durează 2 minute).</p>
-            <p className="ofMuted">Ți-am trimis linkul și pe email, dacă vrei să semnezi mai târziu.</p>
-            <a className="ofBtnNavy" href={contract}>Completează datele și semnează contractul <i>→</i></a>
-            <button ref={ok} type="button" className="ofLinkBtn" onClick={onClose}>Mai târziu</button>
-          </>
-        ) : (
-          <>
-            <p id="signed-text">
-              Mulțumim! Oferta semnată se va transforma <b>automat în contract de prestări servicii</b> odată ce primim <b>toate datele tale de facturare</b>.
-            </p>
-            <p className="ofMuted">Îți trimitem pe email o copie a ofertei semnate. Te contactăm în curând pentru datele de facturare și programarea inspecției.</p>
-            <button ref={ok} type="button" className="ofBtnNavy" onClick={onClose}>Am înțeles</button>
-          </>
-        )}
+        <p id="signed-text">Mulțumim! Mai e un pas: completează <b>datele de facturare</b> (persoană fizică sau firmă) și încarcă <b>actele</b>. Apoi îți trimitem contractul și programăm inspecția.</p>
+        <p className="ofMuted">Ți-am trimis linkul și pe email, dacă vrei să continui mai târziu.</p>
+        <button ref={ok} type="button" className="ofBtnNavy" onClick={onClose}>Completează datele și încarcă actele <i>→</i></button>
       </div>
     </div>,
     document.body,

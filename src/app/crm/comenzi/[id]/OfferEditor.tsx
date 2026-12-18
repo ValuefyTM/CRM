@@ -2,7 +2,8 @@
 
 import { PersonPicker, type PickPerson } from "@/components/PersonPicker";
 import { useState } from "react";
-import type { OfferDoc, OfferInput } from "@/lib/offers";
+import type { OfferDoc, OfferInput, OrderDetails } from "@/lib/offers";
+import { BANKS, MOVABLE_KINDS, PROPERTY_TYPES, PURPOSES } from "@/lib/order-labels";
 
 type Status = {
   number: string; status: "draft" | "sent" | "accepted" | "declined"; link: string; created_at: string; sent_at: string | null; sent_to: string | null;
@@ -15,9 +16,15 @@ const lei = (n: number) => `${n.toLocaleString("ro-RO", { minimumFractionDigits:
 const num = (s: string) => { const n = parseFloat(s.replace(/\s/g, "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
 
 /** Offer card on a CRM order: status of the offer sent, and the form to prepare / edit / send it. */
-export function OfferEditor({ orderId, base, initial, status, evaluators }: {
+export function OfferEditor({ orderId, base, initial, status, evaluators, details }: {
   orderId: string; base: string; initial: OfferInput; status: Status | null; evaluators: PickPerson[];
+  /** what is valued, as the request says: corrected here before the offer goes out */
+  details: OrderDetails;
 }) {
+  const [det, setDet] = useState(details);
+  const [detSaved, setDetSaved] = useState(details);
+  const detDirty = JSON.stringify(det) !== JSON.stringify(detSaved);
+  const setD = (k: keyof OrderDetails) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setDet((p) => ({ ...p, [k]: e.target.value }));
   const s = (v: number | null | undefined) => (v == null ? "" : String(v).replace(".", ","));
   const [f, setF] = useState({
     ...initial, fee: s(initial.fee || null), urgent_fee: s(initial.urgent_fee), vat_rate: s(initial.vat_rate),
@@ -36,8 +43,25 @@ export function OfferEditor({ orderId, base, initial, status, evaluators }: {
   const preview = `${base}/comenzi/${orderId}/oferta`;
   const vat = Math.round(net * num(f.vat_rate || "21")) / 100;
 
+  /** Saves the corrected details on the order and writes the offer's texts again from them. */
+  const applyDetails = async () => {
+    setBusy("details"); setMsg(null);
+    const r = await fetch(`/api/crm/orders/${orderId}/offer`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...det, evaluator_id: f.evaluator_id, action: "details" }),
+    }).catch(() => null);
+    const d = (await r?.json().catch(() => ({}))) as { error?: string; texts?: Partial<typeof f>; documents?: OfferDoc[] } | undefined;
+    setBusy("");
+    if (!r?.ok || !d?.texts) { setMsg({ ok: false, text: d?.error || "Nu am putut salva datele cererii." }); return false; }
+    setF((p) => ({ ...p, ...d.texts }));
+    if (d.documents) setDocs(d.documents);
+    setDetSaved(det);
+    setMsg({ ok: true, text: "Datele cererii au fost salvate, iar textele ofertei au fost rescrise după ele. Verifică-le mai jos, apoi salvează oferta." });
+    return true;
+  };
+
   /** Saves the form; "preview" then opens the offer as the client will see it, where it is sent from. */
   const submit = async (then: "stay" | "preview") => {
+    if (detDirty) return setMsg({ ok: false, text: "Ai modificat datele cererii: apasă întâi „Aplică în ofertă”." });
     setBusy(then); setMsg(null);
     const r = await fetch(`/api/crm/orders/${orderId}/offer`, {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -94,6 +118,32 @@ export function OfferEditor({ orderId, base, initial, status, evaluators }: {
       {open && !locked && (
         <form className="offerForm" noValidate onSubmit={(e) => { e.preventDefault(); submit("stay"); }}>
           {status?.status === "sent" && <div className="note">Oferta a fost deja trimisă. Modificările apar la același link; după salvare o vezi în previzualizare, de unde o poți retrimite clientului.</div>}
+          <div className="section">Ce se evaluează</div>
+          <div className="grid2">
+            <label className="field">Tipul bunului
+              <select className="input" value={det.kind} onChange={setD("kind")}>
+                <optgroup label="Proprietăți imobiliare">{PROPERTY_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>
+                <optgroup label="Bunuri mobile">{MOVABLE_KINDS.map(([k, l]) => <option key={k} value={`movable:${k}`}>{l}</option>)}</optgroup>
+              </select>
+            </label>
+            <label className="field">Scopul evaluării
+              <select className="input" value={det.purpose} onChange={setD("purpose")}>
+                {!(PURPOSES as readonly string[]).includes(det.purpose) && <option value={det.purpose}>{det.purpose || "Alege…"}</option>}
+                {PURPOSES.map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+            </label>
+            <label className="field"><span>Utilizator desemnat <small>(bancă / instituție; gol = doar clientul)</small></span>
+              <input className="input" list="offer-users" value={det.bank} onChange={setD("bank")} placeholder="ex. BCR, ANAF, instanța" />
+              <datalist id="offer-users">{BANKS.filter((x) => x !== "Altă bancă").map((x) => <option key={x} value={x} />)}<option value="ANAF" /></datalist>
+            </label>
+            <label className="field">Localitate<input className="input" value={det.city} onChange={setD("city")} /></label>
+            <label className="field span2">Adresă<input className="input" value={det.address} onChange={setD("address")} /></label>
+          </div>
+          <div className="actions">
+            <button type="button" className={`btn btnSm ${detDirty ? "btnNavy" : "btnGhost"}`} disabled={!!busy || !detDirty} onClick={applyDetails}>{busy === "details" ? "Se aplică…" : "Aplică în ofertă"}</button>
+            <span className="hint" style={{ margin: 0 }}>{detDirty ? "Obiectul, tipul valorii, documentele și termenii de referință se rescriu după aceste date." : "Așa apar în ofertă. Modifică-le aici dacă cererea de pe site nu le-a nimerit."}</span>
+          </div>
+
           <div className="section">Onorariu și termen</div>
           <div className="grid4">
             <label className="field">Onorariu raport (lei, fără TVA) *<input className="input" inputMode="decimal" value={f.fee} onChange={set("fee")} placeholder="ex. 1200" /></label>

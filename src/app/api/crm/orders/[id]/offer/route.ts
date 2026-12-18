@@ -3,7 +3,8 @@ import { now } from "@/lib/db";
 import { err, json, staffApi } from "@/lib/api";
 import { inScope } from "@/lib/scope";
 import { getOrder } from "@/lib/orders";
-import { offerForOrder, saveOffer, validateOffer } from "@/lib/offers";
+import { offerDraft, offerForOrder, saveOffer, saveOrderDetails, validateOffer } from "@/lib/offers";
+import { getOrder as freshOrder, orderDocuments } from "@/lib/orders";
 import { offerLink, sendOfferEmail } from "@/lib/offer-emails";
 
 /**
@@ -29,6 +30,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const emailed = await sendOfferEmail(sent, order, offer.client_email);
     await audit(a.db, actor, "offer.sent", "order", id, `${offer.number} → ${offer.client_email}${emailed ? "" : " (email netrimis)"}`);
     return Response.json({ ok: true, number: offer.number, link: await offerLink(sent), emailed });
+  }
+
+  // What is valued, its purpose and designated user, corrected by the team: saved on the order, and the offer's
+  // texts (object, value type, approaches, standards, documents, terms) are written again from them.
+  if (b.action === "details") {
+    const cur = await offerForOrder(a.db, id);
+    if (cur?.status === "accepted") return err("Oferta a fost deja acceptată și nu mai poate fi modificată.", 409);
+    if (await a.db.prepare("SELECT 1 FROM reports WHERE order_id = ? LIMIT 1").bind(id).first()) return err("Comanda are deja raport: modifică datele pe raport.", 409);
+    const s = await saveOrderDetails(a.db, order, b);
+    if (!s.ok) return err(s.error);
+    const o2 = (await freshOrder(a.db, id))!;
+    const ev = typeof b.evaluator_id === "string" && b.evaluator_id
+      ? await a.db.prepare("SELECT id, COALESCE(NULLIF(name, ''), email) AS name, anevar_no FROM users WHERE id = ?").bind(b.evaluator_id).first<{ id: string; name: string; anevar_no: string | null }>()
+      : null;
+    const d = offerDraft(o2, await orderDocuments(a.db, id), ev);
+    await audit(a.db, actor, "order.update", "order", id, "datele cererii corectate la pregătirea ofertei");
+    return Response.json({ ok: true, texts: { object_text: d.object_text, value_type: d.value_type, approaches: d.approaches, standards: d.standards, terms: d.terms }, documents: d.documents });
   }
 
   const v = validateOffer(b);

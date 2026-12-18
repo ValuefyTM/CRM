@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getDb, now } from "@/lib/db";
 import { audit } from "@/lib/auth";
-import { getOrder } from "@/lib/orders";
+import { getOrder, orderDocuments } from "@/lib/orders";
+import { orderBilling } from "@/lib/order-billing";
 import { isExpired, money, offerByToken, offerTotals } from "@/lib/offers";
 import { propertyLabel } from "@/lib/order-labels";
 import { origin } from "@/lib/site";
@@ -85,5 +86,9 @@ export default async function OfferPage({ params }: { params: Promise<{ token: s
   // the main property of the order's report, when it has a point
   const prop = await db.prepare(`SELECT p.geo, p.geo_source FROM reports r JOIN assets a ON a.report_id = r.id AND a.is_main = 1 JOIN crm_properties p ON p.id = a.property_id
       WHERE r.order_id = ? AND r.status <> 'cancelled' ORDER BY r.created_at LIMIT 1`).bind(order.id).first<{ geo: string | null; geo_source: string | null }>().catch(() => null);
-  return <OfferView offer={offer} order={order} delivered={rep?.delivered_at ?? null} point={pointOf(prop?.geo, prop?.geo_source)} />;
+  // After signing: the billing details and the documents, until the team processes the order (then they only show).
+  const next = offer.status === "accepted"
+    ? { billing: orderBilling(order), files: (await orderDocuments(db, order.id)).filter((d) => d.uploaded_by === "client:offer").map((d) => d.filename), locked: order.status !== "received" && order.status !== "draft" }
+    : undefined;
+  return <OfferView offer={offer} order={order} delivered={rep?.delivered_at ?? null} point={pointOf(prop?.geo, prop?.geo_source)} next={next} />;
 }

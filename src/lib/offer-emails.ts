@@ -48,12 +48,12 @@ export async function sendAcceptedEmails(o: Offer, order: Order, crmPath = `/com
     jobs.push(sendEmail({
       to: o.sent_to,
       subject: `Ai acceptat oferta ${o.number} — VALUEFY`,
-      text: `Mulțumim! Ai acceptat și semnat oferta ${o.number}. Oferta semnată devine contract odată ce primim toate datele tale de facturare. Te contactăm pentru acestea și pentru programarea inspecției.\nCopia semnată: ${link}`,
+      text: `Mulțumim! Ai acceptat și semnat oferta ${o.number}. Mai e un pas: completează datele de facturare și încarcă actele, la același link. Apoi îți trimitem contractul și programăm inspecția.\nCopia semnată: ${link}`,
       html: layout({
         eyebrow: `Oferta ${o.number} · acceptată`,
         title: "Mulțumim! Oferta a fost acceptată.",
-        body: `<p style="margin:0 0 8px;font-size:15px;line-height:1.6;color:#4A4A4A">Ai semnat oferta și termenii de referință ai evaluării pe ${esc(new Date(o.accepted_at!).toLocaleString("ro-RO", { timeZone: "Europe/Bucharest" }))}. Oferta semnată se transformă automat în contract de prestări servicii odată ce primim toate datele tale de facturare. Te contactăm în curând pentru acestea și pentru programarea inspecției.</p>${summary(o, order, urgent)}`,
-        button: { label: "Vezi oferta semnată →", url: link },
+        body: `<p style="margin:0 0 8px;font-size:15px;line-height:1.6;color:#4A4A4A">Ai semnat oferta și termenii de referință ai evaluării pe ${esc(new Date(o.accepted_at!).toLocaleString("ro-RO", { timeZone: "Europe/Bucharest" }))}. Mai e un pas: completează <strong>datele de facturare</strong> (persoană fizică sau firmă) și încarcă <strong>actele</strong>, la linkul de mai jos. Apoi îți trimitem contractul de prestări servicii și programăm inspecția.</p>${summary(o, order, urgent)}`,
+        button: { label: "Completează datele și încarcă actele →", url: `${link}#pasul-urmator` },
         foot: "Păstrează acest email: linkul duce la copia semnată a ofertei.",
       }),
     }));
@@ -67,7 +67,7 @@ export async function sendAcceptedEmails(o: Offer, order: Order, crmPath = `/com
         title: `Ofertă acceptată ${o.number}`,
         body: `<p style="margin:0 0 8px;font-size:15px;line-height:1.6;color:#4A4A4A">Semnată de <strong style="color:#111111">${esc(o.accepted_name)}</strong>${urgent ? ", cu regim urgent" : ""}.</p>${summary(o, order, urgent)}`,
         button: { label: "Deschide comanda →", url: crm },
-        foot: "Următorul pas: programarea inspecției și factura de avans.",
+        foot: "Clientul completează acum datele de facturare și încarcă actele. Apoi procesezi comanda (raport și contract) din CRM.",
       }),
     }));
   await Promise.all(jobs);
@@ -85,6 +85,24 @@ export async function sendDeclinedEmail(o: Offer, order: Order, crmPath = `/come
       body: `<p style="margin:0 0 8px;font-size:15px;line-height:1.6;color:#4A4A4A">${o.decline_reason ? `Motiv: <strong style="color:#111111">${esc(o.decline_reason)}</strong>` : "Clientul nu a lăsat un motiv."}</p>`,
       button: { label: "Deschide comanda →", url: crm },
       foot: "Poți pregăti o ofertă nouă din pagina comenzii.",
+    }),
+  })));
+}
+
+/** The team learns the client gave the billing details: the order can be processed. */
+export async function sendBillingEmail(o: Offer, order: Order, b: { kind: string; name: string; cui: string; address: string; city: string }) {
+  const crm = await appUrl("crm", `/comenzi/${order.id}`);
+  const who = b.kind === "pj" ? `${b.name} (CUI ${b.cui})` : `${b.name} (persoană fizică)`;
+  await Promise.all(teamInbox().map((to) => sendEmail({
+    to,
+    subject: `Date de facturare primite · ${orderCode(order)} · oferta ${o.number}`,
+    text: `Clientul a completat datele de facturare: ${who}, ${b.address}, ${b.city}.\nProcesează comanda: ${crm}`,
+    html: layout({
+      eyebrow: "VALUEFY CRM",
+      title: "Date de facturare primite",
+      body: `<p style="margin:0 0 8px;font-size:15px;line-height:1.6;color:#4A4A4A">Pentru oferta acceptată ${esc(o.number)}: <strong style="color:#111111">${esc(who)}</strong>, ${esc(b.address)}, ${esc(b.city)}. Actele încărcate de client apar pe comandă.</p>`,
+      button: { label: "Procesează comanda →", url: crm },
+      foot: "Următorul pas: raportul și contractul, din pagina comenzii.",
     }),
   })));
 }

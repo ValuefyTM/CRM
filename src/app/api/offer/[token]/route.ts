@@ -4,13 +4,14 @@ import { err, json } from "@/lib/api";
 import { getOrder } from "@/lib/orders";
 import { isExpired, offerByToken, offerHash } from "@/lib/offers";
 import { sendAcceptedEmails, sendDeclinedEmail } from "@/lib/offer-emails";
-import { openDossier } from "@/lib/dossier";
-import { sendForSignature } from "@/lib/contract-sign";
+import { saveOrderBilling, validateBilling } from "@/lib/order-billing";
+import { sendBillingEmail } from "@/lib/offer-emails";
 import { answerQuote, quoteByToken } from "@/lib/quote-public";
 
 /**
  * Public: the client answers an offer from its page. The secret token in the link is the authorisation.
- * `{ action: "accept", name, signature, agree, urgent }` or `{ action: "decline", reason }`.
+ * `{ action: "accept", name, signature, agree, urgent }` or `{ action: "decline", reason }`; after acceptance
+ * `{ action: "billing", kind: "pf" | "pj", … }`.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ token: string }> }) {
   const db = await getDb();
@@ -24,7 +25,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     return r.ok ? Response.json({ ok: true, contract: null }) : err(r.error, r.status);
   }
   if (offer.status === "draft") return err("Oferta nu există.", 404);
-  if (offer.status === "accepted") return err("Oferta a fost deja acceptată.", 409);
+  if (offer.status === "accepted") {
+    // After signing: the billing details (a person or a company), until the team has processed the order.
+    const b = await json(req);
+    if (b.action !== "billing") return err("Oferta a fost deja acceptată.", 409);
+    const order = await getOrder(db, offer.order_id);
+    if (!order || order.status === "cancelled") return err("Oferta nu mai este valabilă.", 409);
+    if (order.status !== "received" && order.status !== "draft") return err("Comanda este deja în lucru. Pentru modificări, scrie-ne la contact@valuefy.ro.", 409);
+    const v = validateBilling(b);
+    if (!v.ok) return err(v.error);
+    const first = !order.billing_json;
+    await saveOrderBilling(db, order.id, v.value);
+    if (first) await sendBillingEmail(offer, order, v.value).catch((e) => console.error("billing email", e));
+    return Response.json({ ok: true });
+  }
   if (offer.status === "declined") return err("Oferta a fost refuzată. Contactează-ne pentru o ofertă nouă.", 409);
   if (isExpired(offer)) return err("Oferta a expirat. Contactează-ne pentru o ofertă actualizată.", 410);
   const order = await getOrder(db, offer.order_id);
@@ -61,17 +75,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   if (urgent && !order.urgent) await db.prepare("UPDATE orders SET urgent = 1, updated_at = ? WHERE id = ?").bind(at, order.id).run();
   await audit(db, "client:offer", "offer.accepted", "order", order.id, `${offer.number} · semnată de ${name}${urgent ? " · urgent" : ""}`);
   await sendAcceptedEmails({ ...offer, status: "accepted", accepted_at: at, accepted_name: name, accepted_urgent: urgent ? 1 : 0 }, order);
-  // The signed offer opens the report file on the offer's evaluator, who then gives the inspection.
-  // A failure here must not undo the signature: the team can still open it from the order page.
-  let contract: string | null = null;
-  try {
-    const r = await openDossier(db, order.id, null);
-    // The signed offer becomes the classic contract: it goes to the client to complete the billing details and sign.
-    const email = offer.client_email ?? order.client_email ?? order.creator_email;
-    if (r.ok && r.created && r.contract && email) {
-      const s = await sendForSignature(db, "client:offer", r.contract.id, email);
-      if (s.ok) contract = s.link;
-    }
-  } catch (e) { console.error("openDossier", e); }
-  return Response.json({ ok: true, contract });
+  // Nothing is processed by itself: the client now gives the billing details and the documents on the offer's page,
+  // and the team makes the report and the contract from the order.
+  return Response.json({ ok: true, contract: null, next: true });
 }

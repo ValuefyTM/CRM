@@ -7,7 +7,7 @@ import { audit } from "./auth";
 import { esc, layout, sendEmail } from "./email";
 import { appUrl } from "./site";
 import { getOrder, type Order } from "./orders";
-import { propertyLabel } from "./order-labels";
+import { movableKind, propertyLabel } from "./order-labels";
 import { dutySql } from "./labels";
 import { offerForOrder, type Offer } from "./offers";
 import { createClassicContract, refreshClassicContract } from "./contracts";
@@ -18,6 +18,7 @@ import type { AssetInput } from "./asset-labels";
 import { ROLE_LABEL } from "./reports";
 import { assignmentMailWanted } from "./alerts";
 import { linkNote } from "./notes";
+import { applyBilling, orderBilling } from "./order-billing";
 
 // ---------- stages and deadline ----------
 
@@ -85,19 +86,27 @@ async function clientFor(db: D1Database, o: Order, actor: string) {
     const u = await db.prepare("SELECT entity_id FROM users WHERE id = ?").bind(o.created_by).first<{ entity_id: string | null }>();
     if (u?.entity_id) return u.entity_id;
   }
-  const email = (o.client_email ?? (o.source === "client" ? o.creator_email : null))?.trim().toLowerCase() || null;
-  const phone = (o.client_phone ?? "").replace(/\D/g, "").slice(-9);
+  // The billing details the client gave after accepting the offer name the client: a company is found by its CUI.
+  const bill = orderBilling(o);
+  if (bill?.kind === "pj" && bill.cui) {
+    const c = await db.prepare("SELECT id FROM entities WHERE kind = 'company' AND replace(upper(replace(cui, ' ', '')), 'RO', '') = ? ORDER BY updated_at DESC LIMIT 1")
+      .bind(bill.cui.replace(/^RO/, "")).first<{ id: string }>();
+    if (c) return c.id;
+  }
+  const name = bill?.name || o.client_name || o.creator_name || "";
+  const email = (bill?.email || o.client_email || (o.source === "client" ? o.creator_email : null))?.trim().toLowerCase() || null;
+  const phone = (bill?.phone || o.client_phone || "").replace(/\D/g, "").slice(-9);
   const found = await db
     // Same email or phone AND the same name: a shared phone (family, agent) must not merge two different clients.
     .prepare(`SELECT id FROM entities WHERE kind IN ('person', 'company') AND lower(trim(name)) = lower(trim(?))
         AND ((? IS NOT NULL AND lower(email) = ?) OR (length(?) = 9 AND substr(replace(replace(replace(phone, ' ', ''), '.', ''), '-', ''), -9) = ?))
       ORDER BY updated_at DESC LIMIT 1`)
-    .bind(o.client_name || o.creator_name || "", email, email, phone, phone)
+    .bind(name, email, email, phone, phone)
     .first<{ id: string }>();
   if (found) return found.id;
   const id = uuid();
-  await db.prepare("INSERT INTO entities (id, kind, name, phone, email, city, created_by) VALUES (?, 'person', ?, ?, ?, ?, ?)")
-    .bind(id, o.client_name || o.creator_name || "Client", o.client_phone, email, o.city, actor).run();
+  await db.prepare("INSERT INTO entities (id, kind, name, phone, email, city, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, bill?.kind === "pj" ? "company" : "person", name || "Client", bill?.phone || o.client_phone, email, bill?.city || o.city, actor).run();
   return id;
 }
 
@@ -171,6 +180,8 @@ async function openClaimed(db: D1Database, o: Order, actor: { id: string; name: 
     ownIssuerId(db),
     o.collaboration_id ? db.prepare("SELECT c.firm_id FROM collaborations c WHERE c.id = ?").bind(o.collaboration_id).first<{ firm_id: string }>() : Promise.resolve(null),
   ]);
+  const bill = orderBilling(o);
+  if (bill) await applyBilling(db, clientId, bill);
   const issuer = firm?.firm_id ? { id: firm.firm_id } : own ? { id: own } : null;
   const ownSeries = !firm?.firm_id && !!own;
   const firmNumber = firm?.firm_id ? (o.collab_report_number ?? "").trim() || null : null;
@@ -192,7 +203,8 @@ async function openClaimed(db: D1Database, o: Order, actor: { id: string; name: 
   };
 
   // Property and the asset valued (the main one); more assets can be added on the report.
-  const [category, type] = PROPERTY[o.property_type ?? ""] ?? [null, (o.report_type ?? "BUN").toUpperCase()];
+  const mov = movableKind(o);
+  const [category, type] = mov ? ["BUN MOBIL", mov === "vehicle" ? "AUTOTURISM" : "UTILAJ"] : PROPERTY[o.property_type ?? ""] ?? [null, (o.report_type ?? "BUN").toUpperCase()];
   const propertyId = uuid(), assetId = uuid(), reportId = uuid();
   const where = [o.address, o.city].filter(Boolean).join(", ") || null;
   const label = [o.client_name || o.creator_name, [o.property_type ? propertyLabel(o.property_type) : o.report_type, o.city].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
@@ -224,7 +236,7 @@ async function openClaimed(db: D1Database, o: Order, actor: { id: string; name: 
         received_on, fee, status, reporting_year, referral_user_id, notes, term_days, due_on, offer_id, opened_by, created_at, updated_at)
       VALUES (?, CASE WHEN ? THEN ${NEXT_OWN_NUMBER} ELSE ? END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_progress', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(id, ownSeries ? 1 : 0, own, j === 0 ? firmNumber : null, reportLabel || null, issuer?.id ?? null, o.contract_id, o.id, clientId, recipientId, o.bank_branch, sp?.report_type || o.report_type,
-        specs.length ? kindOf(sp?.assets) : "EPI", sp?.purpose || o.purpose,
+        specs.length ? kindOf(sp?.assets) : mov ? "EBM" : "EPI", sp?.purpose || o.purpose,
         accepted?.value_type ?? null, day, several ? sp?.fee ?? null : (accepted ? fee : sp?.fee ?? fee) ?? null, Number(day.slice(0, 4)), o.referral_user_id ?? (o.source === "partner" ? o.created_by : null),
         opts.notes ?? null, urgentDays ?? sp?.term_days ?? term ?? null, opts.due_on ?? null, accepted?.id ?? null, actor?.id ?? null, at(j), at(j));
   const members = (id: string) => [
@@ -256,7 +268,7 @@ async function openClaimed(db: D1Database, o: Order, actor: { id: string; name: 
     const purposes = [...new Set((several ? specs.map((x) => x.purpose || o.purpose) : [o.purpose]).filter(Boolean))].join(" + ") || null;
     contract = await createClassicContract(db, who, {
       client_id: clientId, fee: total ?? null, purpose: purposes, report_type: s0?.report_type || o.report_type || "Raport de evaluare",
-      valuation_types: list.length ? kindOf(undefined) : category === null && /mobil/i.test(o.report_type ?? "") ? "EBM" : "EPI", signed_on: accepted?.accepted_at ? bucharestDay(accepted.accepted_at) : (o.source === "direct" ? o.ordered_on : null) ?? day,
+      valuation_types: list.length ? kindOf(undefined) : mov || (category === null && /mobil/i.test(o.report_type ?? "")) ? "EBM" : "EPI", signed_on: accepted?.accepted_at ? bucharestDay(accepted.accepted_at) : (o.source === "direct" ? o.ordered_on : null) ?? day,
       notes: accepted ? `Generat la acceptarea ofertei ${accepted.number}.` : "Generat la procesarea comenzii.",
     });
     await db.prepare("UPDATE reports SET contract_id = ? WHERE id = ?").bind(contract.id, reportId).run();

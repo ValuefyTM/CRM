@@ -18,9 +18,10 @@ import { DOCS } from "@/lib/order-labels";
 import { ReferralEdit } from "@/components/ReferralPick";
 import { ReportList } from "@/components/ReportList";
 import { hasDuty, dutySql } from "@/lib/labels";
-import { isExpired, money, offerDocs, offerDraft, offerForOrder, offerTotals, type OfferInput } from "@/lib/offers";
+import { detailsOf, isExpired, money, offerDocs, offerDraft, offerForOrder, offerTotals, type OfferInput } from "@/lib/offers";
 import { offerLink } from "@/lib/offer-emails";
 import { OfferEditor } from "./OfferEditor";
+import { orderBilling } from "@/lib/order-billing";
 import { DossierOpen } from "./DossierOpen";
 import { DeleteOrder } from "./DeleteOrder";
 import { BankRefEdit } from "./BankRefEdit";
@@ -225,7 +226,7 @@ export default async function CrmOrderPage({ params }: { params: Promise<{ id: s
                     {partnerFlow ? "Comandă de la colaborator: fără ofertă. Stabilești tariful și termenul, unde se lucrează (VALUEFY sau o firmă colaboratoare), tipul evaluării și utilizatorul; bunul se completează din comandă, iar actele se atașează automat."
                       : contractOrder ? `Comandă ${o.source === "bank" ? `${o.bank ?? "bancă"}${o.contract_number ? ` · contract cadru ${o.contract_number}` : ""}` : `colaborare ${o.collab_firm ?? ""}`}: fără ofertă. Completezi clientul și bunurile (din captura aplicației băncii sau manual) și se creează raportul.`
                       : offer?.status === "accepted" ? "Oferta e semnată. Creează raportul și alocă evaluatorul; inspecțiile le aloci apoi pe raport, pentru fiecare bun."
-                      : "Raportul se creează automat când clientul semnează oferta, pe evaluatorul din ofertă. Dacă a acceptat pe alt canal (telefon, email), îl poți crea acum."}
+                      : "După ce clientul semnează oferta, completează datele de facturare și încarcă actele la același link; apoi creezi raportul și contractul de aici. Dacă a acceptat pe alt canal (telefon, email), îl poți crea acum."}
                   </p>
                   {partnerFlow ? (
                     <a className="btn btnGold" href={`${base}/comenzi/${o.id}/procesare`}>Procesează: tarif, termen, unde se lucrează →</a>
@@ -246,7 +247,7 @@ export default async function CrmOrderPage({ params }: { params: Promise<{ id: s
           )}
           {offerable && offerInitial && (
             <OfferEditor
-              orderId={o.id} base={base} initial={offerInitial} evaluators={evaluators}
+              orderId={o.id} base={base} initial={offerInitial} evaluators={evaluators} details={detailsOf(o)}
               status={offer ? {
                 number: offer.number, status: offer.status, link: await offerLink(offer), created_at: offer.created_at, sent_at: offer.sent_at, sent_to: offer.sent_to,
                 viewed_at: offer.viewed_at, accepted_at: offer.accepted_at, accepted_name: offer.accepted_name, accepted_urgent: offer.accepted_urgent,
@@ -255,12 +256,30 @@ export default async function CrmOrderPage({ params }: { params: Promise<{ id: s
               } : null}
             />
           )}
+          {offer?.status === "accepted" && (() => {
+            const b = orderBilling(o);
+            return (
+              <section className="card">
+                <div className="cardHead"><h2>Date de facturare de la client</h2><span className={`pill ${b ? "pillOk" : "pillWarn"}`}><i />{b ? `Primite ${fmtDate(o.billing_at ?? null, true)}` : "Neprimite încă"}</span></div>
+                {b ? (
+                  <dl className="dl">
+                    <div><dt>{b.kind === "pj" ? "Persoană juridică" : "Persoană fizică"}</dt><dd>{b.name}</dd></div>
+                    {b.kind === "pj" && <div><dt>CUI · Reg. Com.</dt><dd>{b.cui}{b.reg_no ? ` · ${b.reg_no}` : ""}</dd></div>}
+                    {b.rep && <div><dt>Reprezentant legal</dt><dd>{b.rep}{b.rep_role ? `, ${b.rep_role}` : ""}</dd></div>}
+                    <div><dt>Adresă</dt><dd>{[b.address, b.city, b.county].filter(Boolean).join(", ")}</dd></div>
+                    {(b.email || b.phone) && <div><dt>Contact facturare</dt><dd>{[b.email, b.phone].filter(Boolean).join(" · ")}</dd></div>}
+                  </dl>
+                ) : <p className="hint">Clientul a semnat oferta, dar nu a completat încă datele de facturare (persoană fizică sau firmă) la linkul ofertei. Le poți cere telefonic și procesa comanda oricum.</p>}
+                {b && !dossier && <p className="hint">La crearea raportului, clientul și contractul se fac pe aceste date.</p>}
+              </section>
+            );
+          })()}
           <ReportList reports={reports} base={base} title="Rapoarte pentru această comandă" empty="Niciun raport legat de comandă." />
           {(portal || o.source === "site" || o.address) && <OrderInfo o={o} />}
           {o.source !== "direct" && o.source !== "bank" && o.source !== "collab" && !o.glide_id && (
             <section className="card"><dl className="dl"><div><dt>Recomandată de</dt><dd>{refEdit}</dd></div></dl></section>
           )}
-          {!o.glide_id && o.source !== "site" && <OrderDocuments o={o} docs={docs} canUpload={false} href={(d) => `/api/crm/orders/${o.id}/documents/${d.id}`}
+          {!o.glide_id && (o.source !== "site" || docs.length > 0) && <OrderDocuments o={o} docs={docs} canUpload={false} href={(d) => `/api/crm/orders/${o.id}/documents/${d.id}`}
             requests={requests} staff={can(user, "orders.E")} tools={withBroker && can(user, "orders") && o.status !== "cancelled" ? <RequestDocs order={o.id} suggestions={suggestions} /> : null} />}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>

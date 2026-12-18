@@ -2,7 +2,7 @@
 // (portal.valuefy.ro/oferta/<token>), and accepts it by signing — which also accepts the terms of reference.
 import { now, uuid } from "./db";
 import { randomToken, sha256, validEmail } from "./crypto";
-import { DOCS, propertyLabel, type PropertyType } from "./order-labels";
+import { DOCS, MOVABLE_KINDS, movableKind, propertyLabel, PROPERTY_TYPES, type PropertyType } from "./order-labels";
 import type { Order, OrderDocument } from "./orders";
 
 export type OfferDoc = { label: string; received: boolean; optional?: boolean };
@@ -85,7 +85,27 @@ export function standardsFor(purpose: string | null) {
   return p.includes("credit") || p.includes("garan") ? `${base}, inclusiv ghidul pentru evaluarea în scopul garantării împrumutului (GEV 520).` : `${base}.`;
 }
 
+export const MOVABLE_APPROACHES = "Abordarea prin piață și/sau abordarea prin cost, conform datelor disponibile pentru fiecare bun.";
+export const EQUIPMENT_DOCS: OfferDoc[] = [
+  { label: "Factură sau contract de achiziție", received: false },
+  { label: "Fișa mijlocului fix / extras din registrul mijloacelor fixe", received: false },
+  { label: "Carte tehnică sau date de identificare (producător, model, serie, an)", received: false },
+  { label: "Facturi de modernizări și reparații capitale", received: false, optional: true },
+];
+export const VEHICLE_DOCS: OfferDoc[] = [
+  { label: "Certificat de înmatriculare (talon)", received: false },
+  { label: "Cartea de identitate a vehiculului", received: false },
+  { label: "Factură sau contract de achiziție", received: false, optional: true },
+];
+
 export function objectFor(o: Order) {
+  const mov = movableKind(o);
+  if (mov) {
+    // what the client wrote about the goods (website request: "Descriere: …")
+    const said = (o.notes ?? "").match(/^Descriere:\s*(.+)$/m)?.[1]?.trim();
+    const place = [o.address, o.city].filter(Boolean).join(", ");
+    return `${mov === "vehicle" ? "Autovehicul" : "Echipamente / utilaje"}${said ? ` — ${said}` : ""}${place ? `, aflat(e) în ${place}` : ""} — dreptul de proprietate deplin.`;
+  }
   const what = o.property_type ? propertyLabel(o.property_type) : "Proprietatea";
   const size = [o.rooms ? `${o.rooms} camere` : "", o.surface_area ? `${o.surface_area.toLocaleString("ro-RO")} m² utili` : "", o.land_area ? `teren ${o.land_area.toLocaleString("ro-RO")} m²` : ""].filter(Boolean).join(", ");
   const where = [o.address, o.city].filter(Boolean).join(", ");
@@ -94,7 +114,8 @@ export function objectFor(o: Order) {
 
 /** `movable`: equipment and vehicles — no land register, no building; the wording follows the goods. */
 export function defaultTerms(o: Order, f: { evaluator: string | null; anevar: string | null; object: string; valueType: string; client: string; movable?: boolean }) {
-  const user = o.bank ? `${o.bank}, în calitate de finanțator, și clientul` : "clientul";
+  const lender = /credit|garan/i.test(o.purpose ?? "");
+  const user = o.bank ? `${o.bank}${lender ? ", în calitate de finanțator," : ""} și clientul` : "clientul";
   const scope = f.movable
     ? "Inspecția vizuală a bunurilor la fața locului și analiza documentelor puse la dispoziție de client. Nu se efectuează verificări juridice ale dreptului de proprietate, expertize tehnice, probe de funcționare sau demontări."
     : "Inspecția vizuală a proprietății la fața locului și analiza documentelor puse la dispoziție de client. Nu se efectuează verificări juridice ale titlului de proprietate, expertize tehnice ale construcției, măsurători topografice sau investigații de mediu.";
@@ -157,6 +178,7 @@ export const DEFAULT_APPROACHES = "Abordarea prin piață (comparații directe);
 /** Pre-filled values for a new offer on an order. */
 export function offerDraft(o: Order, docs: Pick<OrderDocument, "kind">[], evaluator: { id: string; name: string; anevar_no: string | null } | null): OfferInput {
   const have = new Set(docs.map((d) => d.kind));
+  const mov = movableKind(o);
   const type = (o.property_type && DOCS[o.property_type as PropertyType] ? o.property_type : "other") as PropertyType;
   const object = objectFor(o);
   const valueType = valueTypeFor(o.purpose);
@@ -169,10 +191,10 @@ export function offerDraft(o: Order, docs: Pick<OrderDocument, "kind">[], evalua
     term_days: 5, urgent_days: null, valid_until: valid,
     payment_terms: DEFAULT_PAYMENT_TERMS,
     evaluator_id: evaluator?.id ?? null, message: null, object_text: object, value_type: valueType,
-    approaches: DEFAULT_APPROACHES,
+    approaches: mov ? MOVABLE_APPROACHES : DEFAULT_APPROACHES,
     standards: standardsFor(o.purpose),
-    documents: DOCS[type].map((d) => ({ label: d.label, received: have.has(d.key), optional: d.optional })),
-    terms: defaultTerms(o, { evaluator: evaluator?.name ?? null, anevar: evaluator?.anevar_no ?? null, object, valueType, client }),
+    documents: mov ? (mov === "vehicle" ? VEHICLE_DOCS : EQUIPMENT_DOCS).map((d) => ({ ...d })) : DOCS[type].map((d) => ({ label: d.label, received: have.has(d.key), optional: d.optional })),
+    terms: defaultTerms(o, { evaluator: evaluator?.name ?? null, anevar: evaluator?.anevar_no ?? null, object, valueType, client, movable: !!mov }),
   };
 }
 
@@ -214,6 +236,30 @@ export function validateOffer(body: unknown): { ok: true; value: OfferInput } | 
       documents: docs, terms: str(b.terms, 20000),
     },
   };
+}
+
+// ---------- what is valued (the request's details, corrected by the team while preparing the offer) ----------
+
+export type OrderDetails = { kind: string; purpose: string; bank: string; city: string; address: string };
+/** The value of the "what is valued" select: a property type, or `movable:<kind>` for equipment and vehicles. */
+export const detailsOf = (o: Order): OrderDetails => {
+  const mov = movableKind(o);
+  return { kind: mov ? `movable:${mov}` : o.property_type ?? "other", purpose: o.purpose ?? "", bank: o.bank ?? "", city: o.city ?? "", address: o.address ?? "" };
+};
+
+/** Saves the corrected details on the order (only before the offer is accepted and before a report exists). */
+export async function saveOrderDetails(db: D1Database, o: Order, b: Record<string, unknown>) {
+  const kind = str(b.kind, 40);
+  const mov = MOVABLE_KINDS.find(([k]) => `movable:${k}` === kind);
+  const prop = PROPERTY_TYPES.find(([k]) => k === kind);
+  if (!mov && !prop) return { ok: false as const, error: "Alege ce se evaluează." };
+  const purpose = str(b.purpose, 120);
+  if (!purpose) return { ok: false as const, error: "Alege scopul evaluării." };
+  // the report type names movable goods; a property keeps the one it had (unless it was the movable one)
+  const reportType = mov ? mov[2] : /mobil/i.test(o.report_type ?? "") ? null : o.report_type;
+  await db.prepare("UPDATE orders SET property_type = ?, report_type = ?, purpose = ?, bank = ?, city = ?, address = ?, updated_at = ? WHERE id = ?")
+    .bind(mov ? null : prop![0], reportType, purpose, str(b.bank, 120) || null, str(b.city, 80) || null, str(b.address, 300) || null, now(), o.id).run();
+  return { ok: true as const };
 }
 
 async function nextNumber(db: D1Database) {
