@@ -45,9 +45,22 @@ async function accessToken() {
 
 type Item = { id: string; name: string; size?: number; lastModifiedDateTime?: string; folder?: { childCount?: number }; file?: { mimeType?: string }; parentReference?: { driveId?: string } };
 
-async function graph<T>(url: string): Promise<T> {
-  const r = await fetch(url.startsWith("http") ? url : `${GRAPH}${url}`, { headers: { Authorization: `Bearer ${await accessToken()}` }, signal: AbortSignal.timeout(30000) });
+/** The application permissions the token carries (its "roles"): none means the permission or the admin consent is missing. */
+function rolesOf(jwt: string): string[] {
+  try { return (JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { roles?: string[] }).roles ?? []; } catch { return []; }
+}
+
+async function graph<T>(url: string, again = false): Promise<T> {
+  const tk = await accessToken();
+  const r = await fetch(url.startsWith("http") ? url : `${GRAPH}${url}`, { headers: { Authorization: `Bearer ${tk}` }, signal: AbortSignal.timeout(30000) });
   const d = (await r.json().catch(() => ({}))) as T & { error?: { message?: string } };
+  if (r.status === 401 || r.status === 403) {
+    // a token taken before the permission was granted keeps being refused: take a new one, once
+    if (!again) { token = null; return graph<T>(url, true); }
+    const roles = rolesOf(tk);
+    if (!roles.some((x) => /^(Files|Sites)\.Read/.test(x)))
+      throw new Error(`Aplicația Microsoft nu are permisiunea de citire a fișierelor${roles.length ? ` (are doar: ${roles.join(", ")})` : ""}. În Entra, la API permissions, adaugă Microsoft Graph › Application permissions › Files.Read.All și apasă „Grant admin consent”.`);
+  }
   if (!r.ok) throw new Error(`OneDrive a răspuns ${r.status}${d.error?.message ? `: ${d.error.message.slice(0, 200)}` : ""}`);
   return d;
 }
