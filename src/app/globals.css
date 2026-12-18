@@ -5173,3 +5173,9 @@ form.xjForm > .card + .card { margin-top: 4px; }
 /* Monitorizare ANEVAR: the fee column sorts the list */
 .anvSort { color: inherit; white-space: nowrap; }
 .anvSort:hover { color: var(--acc-text); }
+
+/* Setări › Import OneDrive */
+.odCfg { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.6fr) auto; gap: 12px; align-items: end; padding: 12px 16px; }
+@media (max-width: 900px) { .odCfg { grid-template-columns: 1fr; } }
+.odBar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 16px; border-bottom: 1px solid var(--divider); background: var(--cream); }
+.odBar .btn { margin-left: auto; }
