@@ -78,11 +78,11 @@ export function OdImport({ base, rows, orphans, config, ready }: { base: string;
           <div className="odBar">
             <label className="alCheck"><input type="checkbox" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(list.map((r) => r.folder_id!)))} /> Toate cele {list.length} din listă</label>
             <span className="muted">{picked.size} bifate · {mb(list.filter((r) => picked.has(r.folder_id!)).reduce((s, r) => s + (r.size ?? 0), 0))} în OneDrive (se copiază doar pozele, actele și raportul)</span>
-            <button type="button" className="btn btnGold btnSm" disabled={!!busy || !picked.size} onClick={() => run("queue", { action: "queue", ids: [...picked] }, (d) => `${d.queued} dosare puse la import. Se copiază în fundal, la fiecare 15 minute.`)}>{busy === "queue" ? "Se pune la import…" : picked.size === 1 ? "Importă raportul bifat" : `Importă cele ${picked.size} bifate`}</button>
+            <button type="button" className="btn btnGold btnSm" disabled={!!busy || !picked.size} onClick={() => run("queue", { action: "queue", ids: [...picked] }, (d) => `${d.queued} dosare puse la import. Se copiază în fundal, câte o tranșă la 5 minute; le vezi la „În lucru” și „Importate”.`)}>{busy === "queue" ? "Se pune la import…" : picked.size === 1 ? "Importă raportul bifat" : `Importă cele ${picked.size} bifate`}</button>
           </div>
         )}
         {tab === "queued" && groups.queued.length > 0 && (
-          <div className="odBar"><span className="muted">Copierea merge singură, la fiecare 15 minute.</span>
+          <div className="odBar"><span className="muted">Copierea merge singură, câte o tranșă la 5 minute. Reîncarcă pagina ca să vezi unde a ajuns.</span>
             <button type="button" className="btn btnGhost btnSm" disabled={!!busy} onClick={() => run("run", { action: "run" }, (d) => `Copiate acum: ${d.files} fișiere; dosare terminate: ${d.folders}.`)}>{busy === "run" ? "Se copiază…" : "Copiază acum o tranșă"}</button></div>
         )}
         {tab === "orphans" ? (

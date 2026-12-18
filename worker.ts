@@ -45,6 +45,8 @@ export default {
     for (const [k, v] of Object.entries(env)) if (typeof v === "string") process.env[k] = v;
     // Market listings (Piață): every 5 minutes a scheduled run starts when due and the queue advances (Apify runs started / collected).
     if (event.cron === "*/5 * * * *") {
+      // Import OneDrive: the folders picked in Setări, copied a few files at a time (every 5 minutes, well within the interval)
+      ctx.waitUntil(importPass(env.DB, env.FILES ?? null, 150000, 60).then((r) => { if (r.files || r.folders) console.log("onedrive:", JSON.stringify(r)); }).catch((e) => console.error("onedrive", e)));
       if (!env.APIFY_TOKEN) return;
       // the scheduled start (the hours and days set in Setări → Analize de piață, Romanian time), then a pass of the queue
       ctx.waitUntil(startScheduled(env.DB).then((r) => { if (r) console.log("market start:", JSON.stringify(r)); }).catch((e) => console.error("market start", e))
@@ -59,8 +61,6 @@ export default {
         await syncMonitoredCases(env.DB).then((r) => { if (r.checked) console.log("portal just:", JSON.stringify(r)); }).catch((e) => console.error("portal just", e));
         // the website's requests become orders here too, so their alert (bell, phone, email) leaves without anyone opening the CRM
         await syncSiteOrders(env.DB).then((k) => { if (k) console.log("site orders:", k); }).catch((e) => console.error("site orders", e));
-        // Import OneDrive: the folders picked in Setări, copied a few files at a time
-        await importPass(env.DB, env.FILES ?? null).then((r) => { if (r.files || r.folders) console.log("onedrive:", JSON.stringify(r)); }).catch((e) => console.error("onedrive", e));
         const n = await dispatchPush(env.DB, env.CRM_URL || "https://crm.valuefy.ro");
         console.log("alerts:", n);
       })().catch((e) => console.error("alerts", e)));
